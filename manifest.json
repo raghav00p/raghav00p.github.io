@@ -1,7 +1,7 @@
 {
-  "name": "HTML App Shelf",
-  "short_name": "App Shelf",
-  "description": "A simple home for your HTML apps.",
+  "name": "Habit stake",
+  "short_name": "habit stake",
+  "description": "idle habit tracker",
   "id": "./",
   "start_url": "./",
   "scope": "./",
