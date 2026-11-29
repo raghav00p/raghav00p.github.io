@@ -4,7 +4,7 @@
     <title>Habit Stake</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#101827">
+    <meta name="theme-color" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101827">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -881,7 +881,9 @@
           },
 
           canRedeem(one) {
-            return one.end <= this.date;
+            // Early redemption unlocks immediately when every required check-in is complete.
+            // The end date only unlocks redemption once the deadline has been crossed.
+            return one.count >= this.target(one) || one.end <= this.date;
           },
 
           returnHabit(one) {
@@ -897,8 +899,10 @@
             const target = this.target(one);
             let reward;
             if (one.count >= target) {
+              // Completed habits receive the same full reward, even before the end date.
               reward = totalDays;
             } else {
+              // If the end date has been crossed, preserve the existing incomplete-habit payout.
               reward = Math.max(0, Math.round(totalDays - (target - one.count) * 2));
             }
             this.balance += reward;
@@ -909,7 +913,8 @@
           },
         };
       }
-    </script><script src="app.js"></script>
+    </script>
+    <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
