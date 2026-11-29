@@ -4,7 +4,7 @@
     <title>Habit Stake</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#101827">
+<meta name="theme-color" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101827">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -57,23 +57,25 @@
         position: relative;
         z-index: 0;
         background: var(--bg);
-        padding: 22px 20px 12px;
+        padding: 150px 20px 12px;
         text-align: center;
       }
 
       .balance {
         position: fixed;
-        top: 12px;
-        right: max(16px, calc((100vw - 480px) / 2 + 16px));
+        top: 42px;
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
         z-index: 0;
-        text-align: right;
+        text-align: center;
         pointer-events: none;
         opacity: .9;
       }
 
       .balance-amount {
-        font-size: 40px;
-        font-weight: 700;
+        font-size: 56px;
+        font-weight: 800;
         line-height: 1;
       }
 
@@ -907,8 +909,7 @@
           },
         };
       }
-    </script>
-    <script src="app.js"></script>
+    </script><script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
