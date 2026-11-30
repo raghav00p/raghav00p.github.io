@@ -4,7 +4,7 @@
     <title>Habit Stake</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#101827">
+<meta name="theme-color" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#101827">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101827">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,6 +13,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" type="image/png" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js"></script>
     <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
     <style>
       * {
@@ -362,6 +363,17 @@
       .account-actions{display:flex;gap:8px}
       .account-actions>*{flex:1}
 
+      .qr-backdrop{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:18px}
+      .qr-card{width:min(100%,380px);background:var(--surface);border:1px solid var(--surface-2);border-radius:20px;padding:20px;text-align:center}
+      .qr-card h3{margin:0 0 10px;font-size:18px}
+      .qr-card p{font-size:13px;color:var(--text-dim);line-height:1.5}
+      .qr-frame{display:grid;place-items:center;background:#fff;border-radius:12px;padding:14px;min-height:228px;margin:14px auto;max-width:250px}
+      .qr-frame img,.qr-frame canvas{max-width:100%;height:auto}
+      .qr-close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--surface-2);font-weight:700;margin-top:8px}
+      .credential-paste{width:100%;min-height:110px;resize:vertical;padding:11px;border-radius:10px;border:1px solid var(--surface-2);background:#090a0f;color:var(--text);font:13px/1.4 monospace;margin:8px 0 12px}
+      .history-logout{margin:26px 0 8px;padding:13px;width:100%;border:1px solid #573030;border-radius:12px;background:#241515;color:#ff9898;font-weight:700}
+      .sync-tag{border:0;background:transparent;color:var(--text-dim);font-size:12px;padding:4px 8px;border-radius:999px;cursor:pointer}
+      .sync-tag:active{background:var(--surface-2)}
       .startup-screen{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px;text-align:center}
       .startup-inner{width:min(100%,360px)}
       .startup-mark{width:66px;height:66px;margin:0 auto 20px;border-radius:20px;background:var(--surface-2);display:grid;place-items:center;font-size:28px;font-weight:900;color:var(--accent);animation:startupPulse 1.4s ease-in-out infinite}
@@ -401,8 +413,8 @@
     <div class="account-card">
       <div class="balance-label" style="text-align:left">Habit Stake</div>
       <h1>Welcome</h1>
-      <p>Create an account or log in with your MantleDB credential file. Your account is a unique MantleDB namespace.</p>
-      <div class="account-warning"><strong>Important:</strong> MantleDB warns that namespaces inactive for one month may lose their data. Open your account at least once within that period. Keep your downloaded credential file safe—it contains your namespace and secret key.</div>
+      <p>Create an account or log in by pasting credentials copied from your account QR code. Your account is a unique MantleDB namespace.</p>
+      <div class="account-warning"><strong>Important:</strong> MantleDB warns that namespaces inactive for one month may lose their data. Open your account at least once within that period. Keep your credential QR private—it contains your namespace and secret key.</div>
       <div class="field">
         <label for="signupNamespace">New namespace</label>
         <div class="account-row">
@@ -411,8 +423,9 @@
         </div>
       </div>
       <button class="account-btn" type="button" @click="signup()" :disabled="accountBusy">Create account</button>
-      <button class="account-btn secondary" type="button" @click="$refs.credentialFile.click()" :disabled="accountBusy">Login with credential file</button>
-      <input x-ref="credentialFile" type="file" accept=".txt,.json,text/plain,application/json" style="display:none" @change="loginFile($event)">
+      <label class="field" for="loginPaste">Paste credentials from scanned QR</label>
+      <textarea id="loginPaste" class="credential-paste" x-model="loginPaste" placeholder='Paste scanned QR text here (JSON credentials)' autocomplete="off" spellcheck="false"></textarea>
+      <button class="account-btn secondary" type="button" @click="loginPasteCredentials()" :disabled="accountBusy || !loginPaste.trim()">Login &amp; verify</button>
       <div class="account-status" x-text="accountStatus" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -425,7 +438,9 @@
         <span class="balance-label">coins</span>
       </div>
       <div style="margin:12px 16px 0;text-align:center;font-size:12px;color:var(--text-dim)" aria-live="polite">
-        <span x-text="cloudStatus"></span>
+        <button type="button" class="sync-tag" @click="showSyncQr()" title="Tap to sync account credentials by QR">
+          <span x-text="cloudStatus"></span> · <span>Tap to sync</span>
+        </button>
       </div>
       <div class="reset-row" x-show="balance <= 0" x-cloak>
         <button type="button" class="reset-btn" @click="resetAll()">Reset all</button>
@@ -517,9 +532,21 @@
           <p class="empty" x-show="historyHabits.length === 0">
             No redeemed habits yet.
           </p>
+          <button type="button" class="history-logout" @click="logout()">Log out</button>
         </div>
       </template>
     </main>
+
+    <div class="qr-backdrop" x-show="showCredentialQr" x-cloak @click.self="closeCredentialQr()">
+      <div class="qr-card" role="dialog" aria-modal="true" aria-labelledby="credentialQrTitle">
+        <h3 id="credentialQrTitle" x-text="credentialQrTitle"></h3>
+        <p x-text="credentialQrMessage"></p>
+        <div class="qr-frame"><div x-ref="credentialQr"></div></div>
+        <p><strong>Login steps:</strong> scan this QR, copy its text, paste it into the login box, then tap Login &amp; verify.</p>
+        <p style="color:#ffb4b4">This QR includes your secret key. Anyone who scans it can access your account.</p>
+        <button type="button" class="qr-close" @click="closeCredentialQr()">Close</button>
+      </div>
+    </div>
 
     <div class="modal-backdrop" x-show="showAdd" x-cloak @click.self="showAdd = false">
       <div class="modal">
@@ -576,9 +603,8 @@
         function cloudUrl(path = CLOUD_PATH) { return `${CLOUD_BASE}/${encodeURIComponent(this.account.namespace)}/${path}`; }
         function cloudHeaders(json = false) { return { ...(json ? { 'Content-Type': 'application/json' } : {}), 'X-Mantle-Key': this.account.key }; }
         function randomNamespace() { const bytes = new Uint8Array(5); crypto.getRandomValues(bytes); return 'habit-stake-' + Array.from(bytes, x => x.toString(16).padStart(2, '0')).join(''); }
-        function credentialText(namespace, key) { return `HABIT STAKE ACCOUNT\nNamespace: ${namespace}\nKey: ${key}\n\nKeep this file private. It contains your login credentials.\nMantleDB inactivity warning: data may be lost after one month of inactivity. Log in regularly.`; }
-        function downloadCredential(namespace, key) { const blob = new Blob([credentialText(namespace, key)], {type:'text/plain'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `habit-stake-${namespace}-credentials.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-        function parseCredentialFile(text) { let namespace='', key=''; try { const json=JSON.parse(text); namespace=json.namespace||json.NAMESPACE||''; key=json.key||json.secret||json.secretKey||''; } catch {} if(!namespace){ const n=text.match(/(?:Namespace|namespace)\s*[:=]\s*([^\r\n]+)/); if(n) namespace=n[1].trim(); } if(!key){ const k=text.match(/(?:Key|key|Secret Key|secretKey)\s*[:=]\s*([^\r\n]+)/); if(k) key=k[1].trim(); } if(!namespace||!key) throw new Error('Credential file is invalid or missing namespace/key.'); return {namespace,key}; }
+        function credentialPayload(namespace, key) { return JSON.stringify({app:'Habit Stake',version:1,namespace,key}); }
+        function parseCredentialPaste(text) { let parsed; try { parsed=JSON.parse(String(text||'').trim()); } catch { throw new Error('Paste the QR contents as JSON text.'); } const namespace=parsed.namespace||parsed.NAMESPACE||''; const key=parsed.key||parsed.secret||parsed.secretKey||''; if(!namespace||!key) throw new Error('Pasted data is missing namespace or key.'); return {namespace,key}; }
         async function cloudRequest(url, options = {}) {
           const response = await fetch(url, options);
           const text = await response.text();
@@ -614,6 +640,11 @@
           signupNamespace: randomNamespace(),
           accountStatus: '',
           accountBusy: false,
+          loginPaste: '',
+          showCredentialQr: false,
+          credentialQrTitle: 'Account QR',
+          credentialQrMessage: 'Scan this QR to copy your login credentials.',
+          credentialQrInstance: null,
           syncTimer: null,
           saveChain: Promise.resolve(),
           lastSyncedSnapshot: null,
@@ -663,34 +694,88 @@
               if (!data?.key) throw new Error('MantleDB did not return a key. Namespace claim was not confirmed.');
               const creds = {namespace, key: data.key};
               localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify(creds));
-              downloadCredential(namespace, data.key);
-              this.accountStatus = 'Account created. Credential file downloaded. Signing in…';
-              this.account = creds; this.accountNamespace = namespace; this.loggedIn = true; this.startupLoading = true; this.accountStatus = '';
+              this.accountStatus = 'Account created. Displaying your credential QR…';
+              this.account = creds; this.accountNamespace = namespace; this.loggedIn = true; this.startupLoading = true;
               this.balance = 20; this.habits = []; this.lastSyncedSnapshot = null;
               await this.loadCloudState(true);
+              this.accountStatus = '';
+              this.openCredentialQr('Your new account QR', 'Scan this code and copy its text to use the Login & verify box on another device. Keep it private.');
             } catch (error) {
               this.accountStatus = `Signup failed: ${error.message}`;
               this.loggedIn = false; this.startupLoading = false;
             } finally { this.accountBusy = false; }
           },
 
-          async loginFile(event) {
-            const file = event.target.files?.[0]; event.target.value = '';
-            if (!file) return;
-            this.accountBusy = true; this.accountStatus = 'Reading credential file…';
+          async loginPasteCredentials() {
+            this.accountBusy = true; this.accountStatus = 'Checking pasted credentials…';
             try {
-              const creds = parseCredentialFile(await file.text());
-              this.accountStatus = 'Validating credentials…';
+              const creds = parseCredentialPaste(this.loginPaste);
+              this.accountStatus = 'Verifying credentials with MantleDB…';
               const response = await fetch(`${CLOUD_BASE}/list/${encodeURIComponent(creds.namespace)}`, {headers:{'X-Mantle-Key':creds.key}});
               const raw = await response.text(); let data; try { data=raw?JSON.parse(raw):{}; } catch { data=raw; }
-              if (!response.ok) throw new Error(data?.error || data?.message || `Login failed (HTTP ${response.status})`);
+              if (!response.ok) throw new Error(data?.error || data?.message || `Login verification failed (HTTP ${response.status})`);
               localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify(creds));
               this.account = creds; this.accountNamespace = creds.namespace; this.loggedIn = true; this.startupLoading = true;
-              this.accountStatus = 'Login successful. Loading cloud data…';
+              this.accountStatus = 'Verified. Loading cloud data…';
+              this.loginPaste = '';
               await this.loadCloudState(true);
-            } catch (error) { this.accountStatus = `Login failed: ${error.message}`; this.loggedIn = false; this.startupLoading = false; }
+            } catch (error) { this.accountStatus = `Login verification failed: ${error.message}`; this.loggedIn = false; this.startupLoading = false; }
             finally { this.accountBusy = false; }
           },
+
+          openCredentialQr(title, message) {
+            if (!this.account?.namespace || !this.account?.key) { this.accountStatus = 'No account credentials available to show.'; return; }
+            this.credentialQrTitle = title || 'Account QR';
+            this.credentialQrMessage = message || 'Scan this QR, copy its contents, and paste them into Login & verify.';
+            this.showCredentialQr = true;
+            this.$nextTick(() => {
+              const target = this.$refs.credentialQr;
+              if (!target) return;
+              target.innerHTML = '';
+              if (typeof QRCode === 'undefined') { target.textContent = 'QR library unavailable. Credential JSON: ' + credentialPayload(this.account.namespace, this.account.key); return; }
+              this.credentialQrInstance = new QRCode(target, {text:credentialPayload(this.account.namespace,this.account.key),width:210,height:210,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+            });
+          },
+
+          closeCredentialQr() { this.showCredentialQr = false; if (this.$refs.credentialQr) this.$refs.credentialQr.innerHTML = ''; },
+
+          showSyncQr() {
+            if (!confirm('Do you want to sync/share your account credentials by QR? Anyone who scans it can access your account.')) return;
+            this.openCredentialQr('Sync account by QR', 'Scan this QR on your other device, copy the text, and paste it into Login & verify. This QR contains your secret account key.');
+          },
+
+          async logout() {
+            if (!this.account?.namespace || !this.account?.key) { alert('Account credentials are unavailable. Logout cancelled.'); return; }
+            if (!confirm('Before logging out, copy your account credentials to the clipboard so you can log in again later. Continue?')) return;
+            const credentials = credentialPayload(this.account.namespace, this.account.key);
+            let copied = false;
+            try {
+              if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(credentials);
+                copied = true;
+              }
+            } catch {}
+            if (!copied) {
+              const temp = document.createElement('textarea');
+              temp.value = credentials;
+              temp.setAttribute('readonly', '');
+              temp.style.position = 'fixed';
+              temp.style.left = '-9999px';
+              temp.style.top = '0';
+              document.body.appendChild(temp);
+              temp.select();
+              try { copied = document.execCommand('copy'); } catch {}
+              temp.remove();
+            }
+            if (!copied) {
+              alert('Could not copy your credentials. Logout cancelled so you do not lose access. Try again in a secure browser context.');
+              return;
+            }
+            alert('Account credentials copied! Paste them into a safe place or another device before continuing. Logging out will clear localStorage.');
+            localStorage.clear();
+            location.reload();
+          },
+
 
           async loadCloudState(createIfMissing = false) {
             if (!this.account?.namespace || !this.account?.key) return;
@@ -914,7 +999,7 @@
         };
       }
     </script>
-    <script src="app.js"></script>
+<script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
