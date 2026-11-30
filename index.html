@@ -4,15 +4,6 @@
     <title>Habit Stake</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#101827">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#101827">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101827">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="./manifest.json">
-<link rel="icon" type="image/png" href="./icons/icon-192.png">
-<link rel="apple-touch-icon" href="./icons/icon-192.png">
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js"></script>
     <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
     <style>
@@ -641,7 +632,6 @@
           accountStatus: '',
           accountBusy: false,
           loginPaste: '',
-          cloudStateLoaded: false,
           showCredentialQr: false,
           credentialQrTitle: 'Account QR',
           credentialQrMessage: 'Scan this QR to copy your login credentials.',
@@ -663,24 +653,13 @@
               this.cloudStatus = 'Validating saved account…';
               try {
                 const check = await fetch(`${CLOUD_BASE}/list/${encodeURIComponent(saved.namespace)}`, {headers:{'X-Mantle-Key':saved.key}});
-                if (!check.ok) {
-                  const error = new Error(`Credential validation failed (HTTP ${check.status})`);
-                  error.status = check.status;
-                  throw error;
-                }
+                if (!check.ok) throw new Error(`Credential validation failed (HTTP ${check.status})`);
                 this.loggedIn = true;
-                if (!await this.loadCloudState(saved.pendingInitialization === true)) {
-                  this.loggedIn = false;
-                  this.accountStatus = 'Could not load cloud data. Your saved habits have not been changed.';
-                } else if (saved.pendingInitialization === true) {
-                  localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify({namespace:saved.namespace,key:saved.key}));
-                }
+                await this.loadCloudState();
               } catch (error) {
-                if (error.status === 401 || error.status === 403) localStorage.removeItem(ACCOUNT_STORAGE);
+                localStorage.removeItem(ACCOUNT_STORAGE);
                 this.account = null; this.accountNamespace = ''; this.loggedIn = false;
-                this.accountStatus = error.status === 401 || error.status === 403
-                  ? `Saved login is invalid: ${error.message}`
-                  : `Could not validate saved login: ${error.message}. Saved credentials were kept; try again when MantleDB is available.`;
+                this.accountStatus = `Saved login invalid or unavailable: ${error.message}`;
                 this.cloudStatus = 'Not logged in';
                 this.startupLoading = false;
               }
@@ -705,16 +684,11 @@
               if (!response.ok) throw new Error(data?.error || data?.message || `Claim failed (HTTP ${response.status})`);
               if (!data?.key) throw new Error('MantleDB did not return a key. Namespace claim was not confirmed.');
               const creds = {namespace, key: data.key};
-              localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify({...creds,pendingInitialization:true}));
+              localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify(creds));
               this.accountStatus = 'Account created. Displaying your credential QR…';
               this.account = creds; this.accountNamespace = namespace; this.loggedIn = true; this.startupLoading = true;
-              this.balance = 20; this.habits = []; this.lastSyncedSnapshot = null; this.cloudStateLoaded = false;
-              if (!await this.loadCloudState(true)) {
-                this.loggedIn = false;
-                this.accountStatus = 'Account created, but cloud data could not be initialized. Refresh to retry; no habits were changed.';
-                return;
-              }
-              localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify(creds));
+              this.balance = 20; this.habits = []; this.lastSyncedSnapshot = null;
+              await this.loadCloudState(true);
               this.accountStatus = '';
               this.openCredentialQr('Your new account QR', 'Scan this code and copy its text to use the Login & verify box on another device. Keep it private.');
             } catch (error) {
@@ -732,16 +706,10 @@
               const raw = await response.text(); let data; try { data=raw?JSON.parse(raw):{}; } catch { data=raw; }
               if (!response.ok) throw new Error(data?.error || data?.message || `Login verification failed (HTTP ${response.status})`);
               localStorage.setItem(ACCOUNT_STORAGE, JSON.stringify(creds));
-              this.account = creds; this.accountNamespace = creds.namespace; this.loggedIn = false; this.startupLoading = true;
+              this.account = creds; this.accountNamespace = creds.namespace; this.loggedIn = true; this.startupLoading = true;
               this.accountStatus = 'Verified. Loading cloud data…';
-              this.cloudStateLoaded = false;
-              if (!await this.loadCloudState()) {
-                this.accountStatus = 'Login credentials were saved. Cloud data could not be loaded yet; refresh to retry. No habits were changed.';
-                return;
-              }
-              this.loggedIn = true;
               this.loginPaste = '';
-              this.accountStatus = '';
+              await this.loadCloudState(true);
             } catch (error) { this.accountStatus = `Login verification failed: ${error.message}`; this.loggedIn = false; this.startupLoading = false; }
             finally { this.accountBusy = false; }
           },
@@ -802,36 +770,23 @@
 
           async loadCloudState(createIfMissing = false) {
             if (!this.account?.namespace || !this.account?.key) return;
-            this.cloudStateLoaded = false;
             this.cloudStatus = 'Connecting…';
             try {
               const data = await this.cloudFetchWithRetry(cloudUrl.call(this), {headers: cloudHeaders.call(this)});
-              if (!data || typeof data !== 'object' || Array.isArray(data) || !Number.isFinite(data.balance) || !Array.isArray(data.habits)) {
-                throw new Error('Unexpected cloud data format.');
-              }
-              this.balance = data.balance;
-              this.habits = data.habits;
+              if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Unexpected cloud data format.');
+              this.balance = Number.isFinite(data.balance) ? data.balance : 20;
+              this.habits = Array.isArray(data.habits) ? data.habits : [];
               this.lastSyncedSnapshot = JSON.stringify({balance:this.balance,habits:this.habits});
-              this.cloudStateLoaded = true;
               this.cloudStatus = 'Synced';
-              return true;
             } catch (error) {
-              if (error.status === 404 && createIfMissing) {
+              if (error.status === 404 || createIfMissing) {
                 this.cloudStatus = 'Creating cloud data…';
                 try {
                   const snapshot = JSON.stringify({balance:this.balance,habits:this.habits});
                   await this.cloudFetchWithRetry(cloudUrl.call(this), {method:'POST',headers:cloudHeaders.call(this,true),body:snapshot});
-                  this.lastSyncedSnapshot = snapshot; this.cloudStateLoaded = true; this.cloudStatus = 'Synced';
-                  return true;
-                } catch (saveError) {
-                  this.cloudStatus = 'Cloud unavailable';
-                  console.error('MantleDB initialization failed:',saveError);
-                }
-              } else {
-                this.cloudStatus = 'Cloud unavailable';
-                console.error('MantleDB load failed:',error);
-              }
-              return false;
+                  this.lastSyncedSnapshot = snapshot; this.cloudStatus = 'Synced';
+                } catch (saveError) { this.cloudStatus = 'Cloud unavailable'; console.error('MantleDB initialization failed:',saveError); }
+              } else { this.cloudStatus = 'Cloud unavailable'; console.error('MantleDB load failed:',error); }
             } finally {
               this.startupLoading = false;
             }
@@ -861,14 +816,12 @@
         },
 
         queueCloudSave() {
-          if (!this.cloudStateLoaded) return;
           this.cloudStatus = 'Sync pending…';
           clearTimeout(this.syncTimer);
           this.syncTimer = setTimeout(() => this.saveCloud(), 400);
         },
 
         async saveCloud() {
-          if (!this.cloudStateLoaded) return;
           // Serialize saves and snapshot current state so stale writes never queue behind newer ones.
           const snapshot = JSON.stringify({ balance: this.balance, habits: this.habits });
           this.saveChain = (this.saveChain || Promise.resolve()).then(async () => {
@@ -1037,15 +990,5 @@
         };
       }
     </script>
-<script src="app.js"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js').catch((error) => {
-      console.error('Service worker registration failed:', error);
-    });
-  });
-}
-</script>
   </body>
 </html>
