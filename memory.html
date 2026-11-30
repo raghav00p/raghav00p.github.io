@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory — chota.css + Alpine.js</title>
+
+<link rel="stylesheet" href="https://unpkg.com/chota@latest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+<style>
+[x-cloak]{display:none!important}
+:root{--color-primary:#7968ff;--color-error:#ff526d;--color-success:#35d3aa;--color-lightGrey:#34374b;--color-grey:#a4a9c2;--color-darkGrey:#d6daed;--font-family:'Inter',-apple-system,sans-serif;--font-size:1.6rem;--grid-maxWidth:100%}
+body.dark{--bg-color:#0b0d14;--bg-secondary-color:#151925;--font-color:#f2f4ff;--color-lightGrey:#2c3041;--color-grey:#a0a6bf;--color-darkGrey:#d6daed}
+body{margin:0;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-color);color:var(--font-color);transition:background .2s,color .2s}
+h1,h2,h3,.brand,.stat-value{font-family:'Space Grotesk',sans-serif}
+nav.nav{position:sticky;top:0;z-index:20;background:rgba(11,13,20,.92);backdrop-filter:blur(16px);border-bottom:1px solid var(--color-lightGrey);padding:.8rem 1.2rem}
+.nav.container{max-width:none;width:100%;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex:0 0 auto;min-height:0;box-sizing:border-box}
+.nav-left{display:flex;align-items:center;gap:1.2rem;flex-wrap:wrap}.brand{font-weight:700;font-size:1.8rem;color:var(--font-color)}
+.nav .tabs{display:flex;gap:.4rem;flex-wrap:wrap}.nav .tabs a{padding:.6rem 1rem;border-radius:1rem;color:var(--color-grey)}.nav .tabs a.active{background:#292543;color:#dcd7ff}
+.nav-right{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.nav-right button{margin:0!important}
+.container{width:100%;max-width:none;padding:0 1.2rem;box-sizing:border-box;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.hero{padding:1.4rem 0 .4rem;text-align:left}.hero p{color:var(--color-grey)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;padding:.3rem 0;flex:0 0 auto}
+.stat-card{text-align:center;padding:.4rem .5rem;margin:0;border:1px solid var(--color-lightGrey);background:var(--bg-secondary-color);border-radius:1.1rem}
+.stat-label{font-size:.9rem;text-transform:uppercase;letter-spacing:.08em;color:var(--color-grey);font-weight:700}.stat-value{font-size:clamp(1.5rem,3vw,2.4rem);line-height:1.3}
+.board-wrap{display:block;padding:.25rem 0 0;width:100%;flex:1 1 auto;min-height:0;overflow:hidden}
+.board{display:grid;gap:clamp(.35rem,1vw,.8rem);width:100%;height:100%;min-height:0;max-height:none;grid-template-columns:repeat(var(--board-cols,4),minmax(0,1fr));grid-template-rows:repeat(var(--board-rows,3),minmax(0,1fr))}
+.memory-card{aspect-ratio:auto;min-width:0;min-height:0;height:100%;cursor:pointer;perspective:1000px;touch-action:manipulation;user-select:none}
+.memory-card .card-inner{position:relative;width:100%;height:100%;transition:transform .45s cubic-bezier(.2,.8,.2,1);transform-style:preserve-3d}
+.memory-card.is-flipped .card-inner,.memory-card.is-matched .card-inner{transform:rotateY(180deg)}
+.memory-card .face{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:clamp(.7rem,1.5vw,1.2rem);backface-visibility:hidden;font-size:clamp(2rem,7vw,5.5rem);box-shadow:0 .4rem 1.3rem rgba(0,0,0,.18)}
+.memory-card .face.front{background:linear-gradient(145deg,#6554db,#a08bff);color:#fff;font-family:'Space Grotesk',sans-serif;border:1px solid rgba(255,255,255,.15);font-size:clamp(1.4rem,4vw,3rem)}
+.memory-card .face.back{background:linear-gradient(145deg,var(--bg-secondary-color),#202437);border:2px solid var(--color-lightGrey);transform:rotateY(180deg)}
+.memory-card.is-matched .face.back{border-color:var(--color-success);box-shadow:0 0 0 2px rgba(53,211,170,.15);opacity:.8}
+.memory-card.is-wrong .face.back{border-color:var(--color-error);animation:shake .3s}
+@keyframes shake{25%{transform:rotateY(180deg) translateX(-.5rem)}75%{transform:rotateY(180deg) translateX(.5rem)}}
+.overlay{position:fixed;inset:0;background:rgba(5,6,10,.7);display:none;align-items:center;justify-content:center;z-index:50;padding:1rem;backdrop-filter:blur(5px)}
+.overlay.is-active{display:flex}.overlay .card{max-width:38rem;text-align:center;background:var(--bg-secondary-color);border:1px solid var(--color-lightGrey);border-radius:1.5rem}
+
+body:fullscreen,body:-webkit-full-screen{background:var(--bg-color);overflow:hidden}
+@media(min-width:900px){.board{gap:1rem}}
+@media(max-width:720px){nav.nav{padding:.45rem .7rem}.nav.container{align-items:flex-start;flex-direction:column}.nav-left{gap:.5rem}.nav-right{width:100%;gap:.4rem}.nav-right button{flex:1;margin-left:0!important}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.container{padding:0 .75rem}.board{gap:.45rem}.memory-card .face{font-size:clamp(1.8rem,9vw,3.8rem)}}
+/* Correct flex allocation: header stays intrinsic; game area receives all remaining height. */
+body>nav.nav{flex:0 0 auto}
+body>div.container{flex:1 1 0%;min-height:0}
+
+/* One-row header arrangement only. Preserve all original element sizing. */
+nav.nav, .nav.container { flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; }
+.nav.container { justify-content: space-between; overflow-x: auto; }
+.nav-left, .nav-right { flex-wrap: nowrap !important; flex: 0 0 auto; align-items: center; }
+.brand, .nav .tabs a, .nav-right button { white-space: nowrap; }
+.nav .tabs { flex-wrap: nowrap !important; }
+.nav-right button[style] { margin-left: 1rem !important; }
+@media (max-width: 720px) {
+  nav.nav, .nav.container { flex-direction: row !important; align-items: center !important; }
+  .nav-left, .nav-right { flex-wrap: nowrap !important; }
+  .nav-right { width: auto !important; }
+  .nav-right button { flex: 0 0 auto !important; }
+}
+</style>
+</head>
+<body x-data="game()" x-init="newGame(); initFullscreenSync();" :class="{dark: dark}" x-cloak>
+
+<nav class="nav container">
+  <div class="nav-left">
+    <a class="brand" href="#">🧠 Memory</a>
+    <div class="tabs">
+      <template x-for="key in Object.keys(difficulties)" :key="key">
+        <a href="#" @click.prevent="setDifficulty(key)"
+           :class="{active: difficulty === key}"
+           x-text="difficulties[key].label"></a>
+      </template>
+    </div>
+  </div>
+  <div class="nav-right">
+    <button class="button outline" @click="toggleFullscreen()"
+            x-text="isFullscreen ? '⤦ Exit fullscreen' : '⛶ Fullscreen'"></button>
+    <button class="button outline" style="margin-left:1rem;" @click="dark = !dark">☀️ Light mode</button>
+    <button class="button primary" style="margin-left:1rem;" @click="newGame()">New game</button>
+  </div>
+</nav>
+
+<div class="container">
+  <div class="stats">
+    <div class="card stat-card">
+      <div class="stat-label">Moves</div><div class="stat-value" x-text="moves"></div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Time</div><div class="stat-value" x-text="timeLabel"></div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Pairs</div><div class="stat-value" x-text="matchedCount + ' / ' + totalPairs"></div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Best (this session)</div>
+      <div class="stat-value" x-text="bestLabel()"></div>
+    </div>
+  </div>
+
+  <div class="board-wrap">
+    <div class="board" :style="boardStyle">
+      <template x-for="card in cards" :key="card.key">
+        <div class="memory-card"
+             :class="{'is-flipped': card.flipped, 'is-matched': card.matched, 'is-wrong': card.wrong}"
+             @click="flipCard(card)">
+          <div class="card-inner">
+            <div class="face front">?</div>
+            <div class="face back" x-text="card.value"></div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+<div class="overlay" :class="{'is-active': showOverlay}">
+  <div class="card">
+    <header><h2>🎉 Solved it!</h2></header>
+    <p>You cleared the <strong x-text="difficulties[difficulty].label"></strong> board in
+      <strong x-text="moves"></strong> moves and <strong x-text="timeLabel"></strong>.</p>
+    <p class="text-success" x-show="isNewBest">New best for this difficulty 🏆</p>
+    <footer class="is-right">
+      <button class="button clear" @click="showOverlay = false">Close</button>
+      <button class="button primary" @click="newGame()">Play again</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+function game() {
+  return {
+    dark: true,
+    isFullscreen: false,
+    pool: ['🍎','🍋','🍇','🍉','🍓','🍒','🍑','🥝','🍍','🥥','🍌','🥑','🐶','🐱','🐻','🦊','🐼','🐨','🦁','🐯','🐸','🐵','🐷','🐮','🐰','🦉','🦋','🐢','🐧','🐬','🦄','🐙','🦖','🦓','🦒','🐘','🦔','🦩'],
+    difficulties: {
+      easy:   { label: 'Easy · 3×4',   cols: 4, rows: 3 },
+      medium: { label: 'Medium · 4×4', cols: 4, rows: 4 },
+      hard:   { label: 'Hard · 4×6',   cols: 6, rows: 4 },
+      extreme: { label: '5×10 (5 rows × 10 columns)', cols: 10, rows: 5 }
+    },
+    difficulty: 'easy',
+
+    cards: [],
+    flipped: [],
+    moves: 0,
+    seconds: 0,
+    matchedCount: 0,
+    totalPairs: 0,
+    lockBoard: false,
+    hasStarted: false,
+    timerId: null,
+    bestByDifficulty: {},   // session-only memory — resets on reload
+    showOverlay: false,
+    isNewBest: false,
+
+    get cols() {
+      return this.difficulties[this.difficulty].cols;
+    },
+    get boardStyle() {
+      return 'grid-template-columns: repeat(' + this.cols + ', minmax(0, 1fr)); grid-template-rows: repeat(' + this.difficulties[this.difficulty].rows + ', minmax(0, 1fr)); --board-cols:' + this.cols + '; --board-rows:' + this.difficulties[this.difficulty].rows + ';';
+    },
+    get timeLabel() {
+      var m = Math.floor(this.seconds / 60), s = this.seconds % 60;
+      return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+    },
+
+    shuffle(arr) {
+      for (var i = arr.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+      }
+      return arr;
+    },
+
+    buildDeck() {
+      var cfg = this.difficulties[this.difficulty];
+      var pairCount = (cfg.cols * cfg.rows) / 2;
+      var values = this.shuffle(this.pool.slice()).slice(0, pairCount);
+      return this.shuffle(values.concat(values));
+    },
+
+    newGame() {
+      this.showOverlay = false;
+      this.stopTimer();
+      var deck = this.buildDeck();
+      this.totalPairs = deck.length / 2;
+      this.cards = deck.map(function (value, i) {
+        return { value: value, flipped: false, matched: false, wrong: false,
+                 key: i + '-' + value + '-' + Math.random().toString(36).slice(2) };
+      });
+      this.flipped = [];
+      this.moves = 0;
+      this.seconds = 0;
+      this.matchedCount = 0;
+      this.hasStarted = false;
+      this.lockBoard = false;
+    },
+
+    setDifficulty(key) {
+      this.difficulty = key;
+      this.newGame();
+    },
+
+    startTimer() {
+      if (this.timerId) return;
+      var self = this;
+      this.timerId = setInterval(function () { self.seconds++; }, 1000);
+    },
+    stopTimer() {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    },
+
+    flipCard(card) {
+      if (this.lockBoard || card.flipped || card.matched) return;
+      if (!this.hasStarted) { this.hasStarted = true; this.startTimer(); }
+
+      card.flipped = true;
+      this.flipped.push(card);
+
+      if (this.flipped.length === 2) {
+        this.moves++;
+        this.checkMatch();
+      }
+    },
+
+    checkMatch() {
+      var self = this;
+      var a = this.flipped[0], b = this.flipped[1];
+
+      if (a.value === b.value) {
+        a.matched = true;
+        b.matched = true;
+        this.matchedCount++;
+        this.flipped = [];
+        if (this.matchedCount === this.totalPairs) {
+          this.stopTimer();
+          setTimeout(function () { self.showWin(); }, 350);
+        }
+      } else {
+        this.lockBoard = true;
+        a.wrong = true;
+        b.wrong = true;
+        setTimeout(function () {
+          a.flipped = false; a.wrong = false;
+          b.flipped = false; b.wrong = false;
+          self.flipped = [];
+          self.lockBoard = false;
+        }, 700);
+      }
+    },
+
+    showWin() {
+      var best = this.bestByDifficulty[this.difficulty];
+      this.isNewBest = !best || this.moves < best.moves;
+      if (this.isNewBest) {
+        this.bestByDifficulty[this.difficulty] = { moves: this.moves, time: this.seconds };
+      }
+      this.showOverlay = true;
+    },
+
+    bestLabel() {
+      var b = this.bestByDifficulty[this.difficulty];
+      return b ? b.moves + ' moves' : '—';
+    },
+
+    // --- fullscreen ---------------------------------------------------
+    // Toggling is button-driven (not a click-anywhere handler) so it
+    // never fights with card flips, tab switches, or the win overlay.
+    toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(function (err) {
+          console.error('Fullscreen request failed: ' + err.message);
+        });
+      } else {
+        document.exitFullscreen();
+      }
+    },
+    // Keep isFullscreen in sync even when the user exits via Esc or
+    // browser UI instead of the toggle button.
+    initFullscreenSync() {
+      var self = this;
+      document.addEventListener('fullscreenchange', function () {
+        self.isFullscreen = !!document.fullscreenElement;
+      });
+    }
+  };
+}
+</script>
+</body>
+</html>
