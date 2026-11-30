@@ -4,15 +4,6 @@
     <title>Habit Stake</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#101827">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#101827">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101827">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="./manifest.json">
-<link rel="icon" type="image/png" href="./icons/icon-192.png">
-<link rel="apple-touch-icon" href="./icons/icon-192.png">
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js"></script>
     <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
     <style>
@@ -594,7 +585,6 @@
     <script>
       function habit() {
         const ACCOUNT_STORAGE = 'habit-stake-account-v1';
-        const LOCAL_STATE_STORAGE = 'habit-stake-local-state-v1';
         const CLOUD_PATH = 'state';
         const CLOUD_BASE = 'https://mantledb.sh/v2';
         const DURATION_DAYS = 5;
@@ -656,7 +646,6 @@
           syncTimer: null,
           pollTimer: null,
           syncBusy: false,
-          localDirty: false,
           syncIntervalMs: 10000,
           saveChain: Promise.resolve(),
           lastSyncedSnapshot: null,
@@ -665,17 +654,6 @@
           draft: { name: '', start: '', days: 5, color: HABIT_COLORS[0] },
 
           async init() {
-            // Restore cached app data first so Telegram WebView network failures don't blank the UI.
-            try {
-              const cached = JSON.parse(localStorage.getItem(LOCAL_STATE_STORAGE) || 'null');
-              if (cached && Array.isArray(cached.habits)) {
-                this.baseBalance = Number.isFinite(cached.baseBalance) ? cached.baseBalance : 20;
-                this.transactions = Array.isArray(cached.transactions) ? cached.transactions : [];
-                this.balance = this.calculateBalance(this.baseBalance, this.transactions);
-                this.balanceUpdatedAt = Number(cached.balanceUpdatedAt || 0);
-                this.habits = cached.habits;
-              }
-            } catch {}
             let saved = null;
             try { saved = JSON.parse(localStorage.getItem(ACCOUNT_STORAGE) || 'null'); } catch {}
             if (saved?.namespace && saved?.key) {
@@ -689,9 +667,9 @@
                 this.loggedIn = true;
                 await this.loadCloudState();
               } catch (error) {
-                // Preserve credentials on network/WebView failures. Only a deliberate logout clears them.
-                this.account = saved; this.accountNamespace = saved.namespace; this.loggedIn = false;
-                this.accountStatus = `Unable to verify saved login (credentials retained): ${error.message}`;
+                localStorage.removeItem(ACCOUNT_STORAGE);
+                this.account = null; this.accountNamespace = ''; this.loggedIn = false;
+                this.accountStatus = `Saved login invalid or unavailable: ${error.message}`;
                 this.cloudStatus = 'Not logged in';
                 this.startupLoading = false;
               }
@@ -700,15 +678,6 @@
               this.cloudStatus = 'Not logged in';
               this.startupLoading = false;
             }
-            // Telegram/WebView lifecycle: save on background/exit and refresh when returning.
-            document.addEventListener('visibilitychange', () => {
-              if (document.visibilityState === 'hidden') { this.writeLocalBackup(); if (this.localDirty) this.saveCloud(); }
-              else if (document.visibilityState === 'visible' && this.loggedIn) {
-                if (this.localDirty) this.saveCloud();
-                else { this.cloudStatus = 'Checking cloud…'; this.startCloudPolling(); }
-              }
-            });
-            window.addEventListener('pagehide', () => { this.writeLocalBackup(); if (this.localDirty) this.saveCloud(); });
           },
 
           generateNamespace() { this.signupNamespace = randomNamespace(); },
@@ -868,16 +837,8 @@
 
         queueCloudSave() {
           this.cloudStatus = 'Sync pending…';
-          this.localDirty = true;
-          this.writeLocalBackup();
-          // Start the network save immediately; Telegram may suspend delayed timers.
-          this.saveCloud();
-        },
-
-        writeLocalBackup() {
-          try {
-            localStorage.setItem(LOCAL_STATE_STORAGE, JSON.stringify({baseBalance:this.baseBalance, transactions:this.transactions, balanceUpdatedAt:this.balanceUpdatedAt, habits:this.habits, savedAt:Date.now()}));
-          } catch (e) { console.warn('Local backup failed:', e); }
+          clearTimeout(this.syncTimer);
+          this.syncTimer = setTimeout(() => this.saveCloud(), 500);
         },
 
         async fetchRemoteSnapshot() {
@@ -932,7 +893,7 @@
         startCloudPolling() {
           clearInterval(this.pollTimer);
           this.pollTimer = setInterval(async () => {
-            if (!this.loggedIn || this.syncBusy || this.localDirty) return;
+            if (!this.loggedIn || this.syncBusy) return;
             try {
               const remote = await this.fetchRemoteSnapshot();
               const local = { balance: this.balance, balanceUpdatedAt: this.balanceUpdatedAt || 0, baseBalance:this.baseBalance, transactions:this.transactions, habits: this.habits };
@@ -954,10 +915,9 @@
         },
 
         async saveCloud() {
+          const localSnapshot = { balance: this.balance, balanceUpdatedAt: this.balanceUpdatedAt || 0, baseBalance:this.baseBalance, transactions:this.transactions, habits: this.habits };
           this.saveChain = (this.saveChain || Promise.resolve()).then(async () => {
             if (!this.account?.namespace || !this.account?.key || this.syncBusy) return;
-            // Capture current state only when this queued save actually begins.
-            const localSnapshot = { balance: this.balance, balanceUpdatedAt: this.balanceUpdatedAt || 0, baseBalance:this.baseBalance, transactions:this.transactions, habits: this.habits };
             const compact = JSON.stringify({ baseBalance:localSnapshot.baseBalance, transactions:localSnapshot.transactions, habits:localSnapshot.habits });
             if (compact === this.lastSyncedSnapshot) return;
             this.syncBusy = true;
@@ -981,14 +941,11 @@
               this.transactions = verifiedMerge.transactions;
               this.habits = verifiedMerge.habits;
               this.lastSyncedSnapshot = JSON.stringify({ baseBalance:this.baseBalance, transactions:this.transactions, habits: this.habits });
-              this.localDirty = false;
-              this.writeLocalBackup();
               this.cloudStatus = 'Synced';
             } catch (error) {
               this.cloudStatus = 'Sync failed — saved locally';
               console.error('MantleDB save failed:', error);
-              clearTimeout(this.syncTimer);
-              this.syncTimer = setTimeout(() => { if (this.loggedIn && this.localDirty) this.saveCloud(); }, 6000);
+              this.syncTimer = setTimeout(() => this.saveCloud(), 6000);
             } finally { this.syncBusy = false; }
           }).catch(error => console.error('Cloud save queue error:', error));
           return this.saveChain;
@@ -1149,15 +1106,5 @@
         };
       }
     </script>
-    <script src="app.js"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js').catch((error) => {
-      console.error('Service worker registration failed:', error);
-    });
-  });
-}
-</script>
   </body>
 </html>
