@@ -1,4 +1,4 @@
-const CACHE_NAME = 'html889';
+const CACHE_NAME = 'fuck';
 const urlsToCache = [
   './',
   './app.js',
