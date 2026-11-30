@@ -1,7 +1,6 @@
 const CACHE_NAME = 'html889';
 const urlsToCache = [
   './',
-  './index.html',
   './app.js',
   './manifest.json',
   './service-worker.js',
