@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebP 20KB</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 520px; margin: auto; padding: 24px 16px; background: #f4f5f8; color: #181b26; }
+  @media (prefers-color-scheme: dark) { body { background: #14161d; color: #e8eaf2; } }
+  label { display: block; padding: 40px 16px; border: 2px dashed #888; border-radius: 8px; text-align: center; cursor: pointer; }
+  img { max-width: 100%; margin-top: 16px; border-radius: 6px; }
+  a { display: inline-block; margin-top: 12px; padding: 8px 14px; background: #2a3fd1; color: #fff; border-radius: 6px; text-decoration: none; }
+</style>
+<h2>Image to WebP, under 20 KB</h2>
+<label id="drop">Drop or choose an image<input id="f" type="file" accept="image/*" hidden></label>
+<p id="s"></p><div id="o"></div>
+<script>
+const LIMIT = 20 * 1024, enc = (c, q) => new Promise(r => c.toBlob(r, 'image/webp', q));
+async function squeeze(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  let scale = 1, best;
+  for (let i = 0; i < 12; i++) {
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
+    let lo = 0.6, hi = 0.92; best = await enc(c, hi);          // try high quality first
+    if (best.size <= LIMIT) return best;
+    const floor = await enc(c, lo);                            // lowest quality we accept
+    if (floor.size <= LIMIT) {                                 // search the best quality that fits
+      best = floor;
+      for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2, b = await enc(c, m); b.size <= LIMIT ? (best = b, lo = m) : hi = m; }
+      return best;
+    }
+    scale *= Math.max(0.5, Math.min(0.95, Math.sqrt(LIMIT / floor.size) * 0.97)); // still too big: shrink pixels
+  }
+  return best;
+}
+f.onchange = async () => {
+  const file = f.files[0]; if (!file) return;
+  s.textContent = 'Working...';
+  try {
+    const b = await squeeze(file);
+    if (b.type !== 'image/webp') throw Error('This browser cannot encode WebP.');
+    const u = URL.createObjectURL(b);
+    s.textContent = `${(file.size / 1024).toFixed(1)} KB to ${(b.size / 1024).toFixed(1)} KB` + (b.size > LIMIT ? ' (could not reach 20 KB)' : '');
+    o.innerHTML = `<img src="${u}"><br><a href="${u}" download="${file.name.replace(/\.\w+$/, '')}.webp">Download WebP</a>`;
+  } catch (e) { s.textContent = e.message; }
+};
+</script>
