@@ -58,6 +58,28 @@ function runCode(code) {
 }
 
 </script>
+  <button onclick="clearServiceWorkerCache()">
+  Clear Service Worker Cache
+</button>
+
+<script>
+async function clearServiceWorkerCache() {
+  const cacheNames = await caches.keys();
+
+  await Promise.all(
+    cacheNames.map(name => caches.delete(name))
+  );
+
+  const registrations =
+    await navigator.serviceWorker?.getRegistrations() || [];
+
+  await Promise.all(
+    registrations.map(reg => reg.unregister())
+  );
+
+  alert('Service Worker cache cleared!');
+}
+</script>
 </body>
 
 </html>
