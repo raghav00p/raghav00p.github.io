@@ -4,139 +4,186 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101827">
-<title>PDF Compressor</title>
+<title>PDF Image Compressor</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#141f32;--panel2:#1c2a41;--line:#2b3b55;--text:#edf3ff;--muted:#a8b6cc;--accent:#8ba8ff;--green:#62d6a4;--amber:#ffd18a}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:720px;margin:auto;padding:22px 16px 42px}.head h1{font-size:27px;line-height:1.2;margin:4px 0 7px}.head p{color:var(--muted);margin:0 0 20px}
+main{max-width:720px;margin:auto;padding:22px 16px 42px}.head h1{font-size:27px;margin:4px 0 7px}.head p{color:var(--muted);margin:0 0 20px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0}
 .drop{display:block;text-align:center;padding:26px 14px;border:1.5px dashed #52698e;border-radius:13px;background:#101a2b;cursor:pointer}
 .drop b{display:block;font-size:17px;margin:7px}.drop small{color:var(--muted)}input[type=file]{display:none}
 .file{margin-top:12px;color:var(--muted);overflow-wrap:anywhere}
 button{border:0;border-radius:11px;padding:14px 16px;width:100%;font:700 16px system-ui;cursor:pointer;background:var(--accent);color:#0b1428;margin-top:12px}
-button:disabled{opacity:.45;cursor:not-allowed}
-select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit}
+button:disabled{opacity:.45;cursor:not-allowed}select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit}
 label{font-weight:650;display:block;margin:14px 0 6px}h2{font-size:18px;margin:0 0 10px}
 .note{font-size:13px;color:var(--muted)}.warning{color:var(--amber)}.status{margin-top:12px;min-height:23px;color:var(--muted);overflow-wrap:anywhere}
 .bar{height:7px;border-radius:20px;background:#293850;overflow:hidden;margin-top:8px}.bar i{display:block;width:0;height:100%;background:var(--green);transition:width .25s}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:var(--panel2);padding:12px;border-radius:11px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:18px}
-.ok{color:var(--green)}.bad{color:var(--amber)}.hidden{display:none}
-footer{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
+.ok{color:var(--green)}.bad{color:var(--amber)}.hidden{display:none}footer{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
 </style>
 </head>
 <body>
 <main>
-<header class="head">
-<h1>PDF Compressor</h1>
-<p>Image-aware compression while keeping text and vector content as PDF objects.</p>
-</header>
+<header class="head"><h1>PDF Image Compressor</h1><p>Recompress embedded images without turning the document pages into screenshots.</p></header>
 <section class="panel">
-<label class="drop" for="file"><div style="font-size:30px">📄</div><b>Select a PDF file</b><small>Choose a PDF stored on your device</small></label>
+<label class="drop" for="file"><div style="font-size:30px">📄</div><b>Select a PDF</b><small>Choose a PDF from your device</small></label>
 <input id="file" type="file" accept=".pdf,application/pdf">
 <div id="fileInfo" class="file">No PDF selected</div>
 </section>
 <section class="panel">
-<h2>Compression strength</h2>
-<label for="preset">Choose quality</label>
+<h2>Compression settings</h2>
+<label for="preset">Preset</label>
 <select id="preset">
-<option value="printer">High quality — light compression, 300 DPI</option>
-<option value="ebook" selected>Balanced — recommended, 150 DPI</option>
-<option value="screen">Strong — smaller file, 96 DPI</option>
-<option value="custom">Custom — 120 DPI, medium image quality</option>
+<option value="light">Light — better quality, 300 DPI target</option>
+<option value="balanced" selected>Balanced — recommended, 180 DPI target</option>
+<option value="strong">Strong — smaller file, 120 DPI target</option>
 </select>
-<p class="note">Ghostscript rewrites the PDF, downsamples oversized embedded images and recompresses them. Text and vector graphics remain vector content where supported; pages are not flattened into screenshots.</p>
-<p class="note warning">PDF rewriting can alter advanced features such as digital signatures, some forms, layers, annotations, bookmarks or unusual embedded content. Always compare the output before deleting the original.</p>
+<p class="note">The tool targets images based on their actual displayed size on PDF pages. It only changes supported embedded image objects. Text, fonts and vector drawings are not rasterized.</p>
 <button id="run" disabled>Compress PDF</button>
 <div id="status" class="status" aria-live="polite"></div><div class="bar"><i id="progress"></i></div>
 </section>
 <section id="result" class="panel hidden">
 <h2>Compression result</h2>
 <div class="stats">
-<div class="stat"><small>Original</small><strong id="before">—</strong></div>
-<div class="stat"><small>Compressed</small><strong id="after">—</strong></div>
+<div class="stat"><small>Original size</small><strong id="before">—</strong></div>
+<div class="stat"><small>New size</small><strong id="after">—</strong></div>
 <div class="stat"><small>Size change</small><strong id="change">—</strong></div>
-<div class="stat"><small>Engine</small><strong>Ghostscript</strong></div>
+<div class="stat"><small>Images processed</small><strong id="processed">—</strong></div>
 </div>
-<p id="resultNote" class="note"></p>
+<p id="details" class="note"></p>
 <button id="save">Download compressed PDF</button>
 </section>
 <section class="panel">
-<h2>Privacy and compatibility</h2>
-<p class="note">The PDF is processed in a browser Web Worker and is not uploaded. The Ghostscript WebAssembly engine is downloaded from a public CDN on first use (large download). Keep the tab open while it runs.</p>
-<p class="note">This is stronger compression than structural-only optimization. It can substantially reduce scanned/image-heavy PDFs, but no compressor can promise a fixed reduction. Text-heavy PDFs or already-optimized PDFs may shrink very little.</p>
+<h2>Compatibility notes</h2>
+<p class="note">The engine edits image XObjects directly. It recompresses JPEG and supported raw-sample images in DeviceRGB/DeviceGray. Unsupported codecs, unusual colour spaces, inline images and images with masks are skipped to avoid damaging appearance. The text layer and vector objects are left alone.</p>
+<p class="note warning">A PDF with mostly CCITT/JBIG2 fax scans or inline images may show little reduction. Those formats are deliberately not converted in this version. Keep your original PDF.</p>
+<p class="note">The QPDF WebAssembly engine and its small JavaScript wrapper are loaded from jsDelivr on first use. Your PDF bytes are processed in the browser and are not uploaded.</p>
 </section>
-<footer>Single HTML file · Browser-side WebAssembly</footer>
+<footer>Single HTML file · QPDF WebAssembly image-stream editing</footer>
 </main>
 <script type="module">
 const $=id=>document.getElementById(id);
-let file=null,blob=null,name='compressed.pdf',worker=null,workerUrl=null;
+let selected=null,outputBlob=null,outputName='compressed.pdf';
 const fmt=n=>{if(n<1024)return n+' B';const u=['KB','MB','GB'];let v=n/1024,i=0;while(v>=1024&&i<u.length-1){v/=1024;i++}return v.toFixed(2)+' '+u[i]};
-function status(s,p){$('status').textContent=s;$('progress').style.width=p+'%'}
-function workerSource(){return `
-import { load } from 'https://esm.sh/@wasm-zoo/ghostscript@0.7.2';
-let gs;
-self.onmessage=async e=>{
- const {bytes,preset}=e.data;
- try{
-  self.postMessage({type:'status',message:'Loading Ghostscript WebAssembly…'});
-  gs=await load();
-  const common=['-dSAFER','-dBATCH','-dNOPAUSE','-dQUIET','-sDEVICE=pdfwrite','-dCompatibilityLevel=1.7','-dDetectDuplicateImages=true','-dCompressFonts=true','-dSubsetFonts=true','-dEmbedAllFonts=true','-dAutoRotatePages=/None'];
-  let args;
-  if(preset==='printer'){
-   args=[...common,'-dPDFSETTINGS=/printer','-dDownsampleColorImages=true','-dColorImageResolution=300','-dDownsampleGrayImages=true','-dGrayImageResolution=300','-dDownsampleMonoImages=true','-dMonoImageResolution=600'];
-  }else if(preset==='screen'){
-   args=[...common,'-dPDFSETTINGS=/screen','-dDownsampleColorImages=true','-dColorImageResolution=96','-dDownsampleGrayImages=true','-dGrayImageResolution=96','-dDownsampleMonoImages=true','-dMonoImageResolution=200'];
-  }else if(preset==='custom'){
-   args=[...common,'-dPDFSETTINGS=/ebook','-dDownsampleColorImages=true','-dColorImageResolution=120','-dDownsampleGrayImages=true','-dGrayImageResolution=120','-dDownsampleMonoImages=true','-dMonoImageResolution=300'];
-  }else{
-   args=[...common,'-dPDFSETTINGS=/ebook','-dDownsampleColorImages=true','-dColorImageResolution=150','-dDownsampleGrayImages=true','-dGrayImageResolution=150','-dDownsampleMonoImages=true','-dMonoImageResolution=300'];
-  }
-  args.push('-sOutputFile=/compressed.pdf','/input.pdf');
-  self.postMessage({type:'status',message:'Compressing images and rebuilding PDF…'});
-  const result=await gs.exec(args,{files:[{name:'/input.pdf',data:new Uint8Array(bytes)}],outputs:['/compressed.pdf']});
-  const f=(result.files||[]).find(x=>x.name==='/compressed.pdf')||(result.files||[])[0];
-  if(!f)throw new Error('Ghostscript did not return an output PDF.');
-  const out=f.data instanceof Uint8Array?f.data:new Uint8Array(f.data);
-  const copy=out.slice();
-  self.postMessage({type:'done',bytes:copy.buffer},[copy.buffer]);
- }catch(err){self.postMessage({type:'error',message:err?.message||String(err)});}
- finally{try{gs?.dispose()}catch{}}
-};`}
-fileInputChange();
-function fileInputChange(){
- $('file').addEventListener('change',()=>{file=$('file').files?.[0]||null;blob=null;$('result').classList.add('hidden');$('run').disabled=!file;$('fileInfo').textContent=file?file.name+' · '+fmt(file.size):'No PDF selected';status('',0)});
+function status(s,p){$('status').textContent=s;$('progress').style.width=Math.max(0,Math.min(100,p))+'%'}
+$('file').addEventListener('change',()=>{
+ selected=$('file').files?.[0]||null;outputBlob=null;$('result').classList.add('hidden');
+ $('fileInfo').textContent=selected?selected.name+' · '+fmt(selected.size):'No PDF selected';
+ $('run').disabled=!selected;status('',0);
+});
+async function loadEngine(){
+ status('Loading QPDF WebAssembly engine…',4);
+ const core=await import('https://esm.sh/@lipoe/browser-qpdf@0.4.0');
+ const codecs=await import('https://esm.sh/@lipoe/browser-qpdf@0.4.0/codecs');
+ const wasmBase='https://cdn.jsdelivr.net/npm/@lipoe/browser-qpdf@0.4.0/dist/';
+ const engine=await core.createQpdfImageStreams({
+   locateFile:(name)=>name.endsWith('.wasm')?wasmBase+'qpdf-image-stream.wasm':wasmBase+name
+ });
+ return {engine,toImageBitmap:codecs.toImageBitmap};
+}
+function canvasJpeg(bitmap,quality){
+ return new Promise((resolve,reject)=>{
+  const c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;
+  const ctx=c.getContext('2d',{alpha:false});
+  if(!ctx){reject(new Error('Canvas is unavailable'));return}
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(bitmap,0,0);
+  c.toBlob(async b=>{
+   c.width=1;c.height=1;
+   if(!b){reject(new Error('JPEG encoding failed'));return}
+   resolve(new Uint8Array(await b.arrayBuffer()));
+  },'image/jpeg',quality);
+ });
 }
 $('run').addEventListener('click',async()=>{
- if(!file)return;
- $('run').disabled=true;$('result').classList.add('hidden');blob=null;
- if(worker)worker.terminate();if(workerUrl)URL.revokeObjectURL(workerUrl);
- workerUrl=URL.createObjectURL(new Blob([workerSource()],{type:'text/javascript'}));
- worker=new Worker(workerUrl,{type:'module'});
- status('Preparing file…',5);
+ if(!selected)return;
+ $('run').disabled=true;$('result').classList.add('hidden');outputBlob=null;
+ let doc=null;
  try{
-  const bytes=await file.arrayBuffer();
-  const answer=await new Promise((resolve,reject)=>{
-   const timeout=setTimeout(()=>reject(new Error('Compression timed out. Try a smaller PDF.')),240000);
-   worker.onmessage=e=>{
-    const d=e.data;
-    if(d.type==='status')status(d.message,35);
-    else{clearTimeout(timeout);d.type==='done'?resolve(d):reject(new Error(d.message||'Compression failed'))}
-   };
-   worker.onerror=e=>{clearTimeout(timeout);reject(new Error(e.message||'WebAssembly worker failed to load'))};
-   worker.postMessage({bytes,preset:$('preset').value},[bytes]);
-  });
-  blob=new Blob([answer.bytes],{type:'application/pdf'});
-  name=file.name.replace(/\.pdf$/i,'')+'-compressed.pdf';
-  const delta=file.size-blob.size,pct=file.size?Math.abs(delta)/file.size*100:0;
-  $('before').textContent=fmt(file.size);$('after').textContent=fmt(blob.size);
+  const {engine,toImageBitmap}=await loadEngine();
+  status('Reading PDF…',12);
+  const bytes=new Uint8Array(await selected.arrayBuffer());
+  let loaded=engine.loadPdf(bytes);
+  if(!loaded.ok)throw new Error(loaded.code==='PASSWORD_REQUIRED'?'This PDF requires a password. Password entry is not enabled in this build.':loaded.error+' ['+loaded.code+']');
+  doc=loaded.value;
+  const list=doc.getImages({recursive:true});
+  if(!list.ok)throw new Error('Could not inspect PDF images: '+list.error);
+  const images=list.value;
+  const preset=$('preset').value;
+  const settings=preset==='light'?{dpi:300,quality:.84}:preset==='strong'?{dpi:120,quality:.58}:{dpi:180,quality:.70};
+  const paintsByKey=new Map();
+  const pageCountResult=doc.getPageCount();
+  const pageCount=pageCountResult.ok?pageCountResult.value:0;
+  for(let p=0;p<pageCount;p++){
+   const paints=doc.getImagePaints(p);
+   const pageInfo=doc.getPageInfo(p);
+   if(!paints.ok||!pageInfo.ok)continue;
+   for(const paint of paints.value){
+    const ref=paint.ref,key=ref.objId+':'+ref.generation;
+    const [a,b,c,d]=paint.matrix;
+    const w=Math.hypot(a,b)*pageInfo.value.userUnit/72*settings.dpi;
+    const h=Math.hypot(c,d)*pageInfo.value.userUnit/72*settings.dpi;
+    const old=paintsByKey.get(key)||{w:0,h:0};
+    paintsByKey.set(key,{w:Math.max(old.w,w),h:Math.max(old.h,h)});
+   }
+  }
+  let done=0,skipped=0,originalImageBytes=0,newImageBytes=0;
+  for(let i=0;i<images.length;i++){
+   const info=images[i],key=info.objId+':'+info.generation;
+   status('Optimizing image '+(i+1)+' of '+images.length+'…',20+Math.round((i/Math.max(1,images.length))*70));
+   const masks=info.masks||{};
+   if(masks.isStencilMask||masks.softMask||masks.mask||masks.softMaskOf?.length||masks.maskOf?.length||masks.softMaskInData){skipped++;continue}
+   const family=info.colorSpaceInfo?.family;
+   if(!['DeviceRGB','DeviceGray'].includes(family)){skipped++;continue}
+   const kind=info.encoding?.kind;
+   if(!['jpeg','samples'].includes(kind)){skipped++;continue}
+   const read=doc.readImage(info.objId,info.generation);
+   if(!read.ok){skipped++;continue}
+   const paintSize=paintsByKey.get(key);
+   let targetW=info.width,targetH=info.height;
+   if(paintSize&&paintSize.w>0&&paintSize.h>0){
+    const scale=Math.min(1,paintSize.w/info.width,paintSize.h/info.height);
+    targetW=Math.max(1,Math.floor(info.width*scale));targetH=Math.max(1,Math.floor(info.height*scale));
+   }
+   const bitmapResult=await toImageBitmap(read.value,info,{
+    resizeWidth:targetW,resizeHeight:targetH,resizeQuality:'high'
+   });
+   if(!bitmapResult.ok){skipped++;continue}
+   const bitmap=bitmapResult.value;
+   let jpg;
+   try{jpg=await canvasJpeg(bitmap,settings.quality)}finally{bitmap.close?.()}
+   originalImageBytes+=read.value.data.byteLength;
+   const replace=doc.replaceImageStream(info.objId,info.generation,jpg,{
+    width:targetW,height:targetH,bitsPerComponent:8,colorSpace:'DeviceRGB',filter:'DCTDecode'
+   });
+   if(!replace.ok){skipped++;continue}
+   newImageBytes+=jpg.byteLength;done++;
+  }
+  status('Writing optimized PDF…',94);
+  const written=doc.writePdf();
+  if(!written.ok)throw new Error('Could not write output PDF: '+written.error);
+  outputBlob=new Blob([written.value],{type:'application/pdf'});
+  outputName=selected.name.replace(/\.pdf$/i,'')+'-compressed.pdf';
+  const delta=selected.size-outputBlob.size,pct=selected.size?Math.abs(delta)/selected.size*100:0;
+  $('before').textContent=fmt(selected.size);$('after').textContent=fmt(outputBlob.size);
   $('change').textContent=delta>=0?pct.toFixed(1)+'% smaller':pct.toFixed(1)+'% larger';
-  $('change').className=delta>=0?'ok':'bad';
-  $('resultNote').textContent=delta>0?'Saved '+fmt(delta)+'. Check text, bookmarks, forms and page appearance in the output.':delta===0?'No size reduction. This PDF may already be optimized.':'The output is larger. Keep the original and try a different quality preset.';
-  $('result').classList.remove('hidden');status('Compression complete.',100);
- }catch(e){console.error(e);status('Could not compress: '+e.message,0)}
- finally{$('run').disabled=!file}
+  $('change').className=delta>=0?'ok':'bad';$('processed').textContent=done+' / '+images.length;
+  $('details').textContent='Recompressed '+done+' image objects; skipped '+skipped+'. Image stream bytes: '+fmt(originalImageBytes)+' → '+fmt(newImageBytes)+'. '+(delta>0?'Saved '+fmt(delta)+'.':'The file did not get smaller; this PDF may already be optimized or mostly contain unsupported image types.');
+  $('result').classList.remove('hidden');status('Finished.',100);
+ }catch(e){
+  console.error(e);
+  const msg=e?.message||String(e);
+  status('Compression failed: '+msg,0);
+ }finally{
+  try{doc?.close()}catch{}
+  $('run').disabled=!selected;
+ }
 });
-$('save').addEventListener('click',()=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)});
+$('save').addEventListener('click',()=>{
+ if(!outputBlob)return;
+ const url=URL.createObjectURL(outputBlob),a=document.createElement('a');
+ a.href=url;a.download=outputName;document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+});
 </script>
 </body>
 </html>
