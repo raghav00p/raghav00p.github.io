@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDF Extractor for AI</title>
+<style>
+:root{color-scheme:dark;--bg:#101318;--panel:#1a2029;--line:#303a48;--text:#edf2f7;--muted:#a3afbd;--accent:#78baff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:20px 14px 40px}h1{font-size:24px;margin:0 0 5px}.muted{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:15px;margin:14px 0}
+.drop{display:block;border:2px dashed #526174;border-radius:11px;padding:25px 12px;text-align:center;cursor:pointer}
+input[type=file]{display:none}button,.filebtn{background:#293647;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 13px;font:inherit;cursor:pointer}
+button.primary{background:#245b91;border-color:#397db9}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:11px}.row .muted{overflow-wrap:anywhere}
+textarea{width:100%;min-height:52vh;resize:vertical;background:#0b1016;color:#e8eef6;border:1px solid var(--line);border-radius:9px;padding:13px;font:13px/1.55 ui-monospace,monospace}
+.progress{height:5px;background:#303947;border-radius:5px;margin-top:12px;overflow:hidden}.bar{height:100%;width:0;background:var(--accent)}
+.options{display:flex;gap:15px;flex-wrap:wrap;margin-top:12px;color:var(--muted);font-size:13px}label.opt{display:flex;gap:6px;align-items:center}
+#status{margin-top:9px;color:var(--muted);font-size:13px}#preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin-top:12px}
+.thumb{background:#0d1218;border:1px solid var(--line);border-radius:8px;padding:7px;font-size:12px;color:var(--muted)}.thumb img{width:100%;height:110px;object-fit:contain;background:white;border-radius:4px}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<h1>PDF Extractor for AI</h1>
+<p class="muted">Extract searchable text, OCR scanned pages, and detect common objects in page images. Processing happens in your browser.</p>
+<section class="panel">
+<label class="drop" for="pdf"><strong>Choose PDF or drop it here</strong><br><span class="muted">Your PDF is not uploaded to a server.</span></label>
+<input id="pdf" type="file" accept=".pdf,application/pdf">
+<div class="row"><span id="filename" class="muted">No PDF selected</span><button id="run" class="primary" disabled>Extract PDF</button><button id="clear" disabled>Clear</button></div>
+<div class="options">
+<label class="opt"><input id="ocr" type="checkbox" checked> OCR pages with little/no text</label>
+<label class="opt"><input id="objects" type="checkbox"> Detect common objects in page images</label>
+<label class="opt"><input id="images" type="checkbox"> Show page image previews</label>
+</div>
+<div class="progress"><div class="bar" id="bar"></div></div><div id="status">Loading PDF engine…</div>
+</section>
+<section class="panel">
+<div class="row" style="margin-top:0;margin-bottom:10px"><strong style="margin-right:auto">AI-ready output</strong><button id="copy" disabled>Copy</button><button id="txt" disabled>Download TXT</button><button id="md" disabled>Download MD</button><button id="json" disabled>Download JSON</button></div>
+<textarea id="out" spellcheck="false" placeholder="Extracted content will appear here…"></textarea>
+</section>
+<section class="panel"><strong>Page previews / detected objects</strong><div id="preview" class="muted">Previews appear here when enabled.</div>
+<p class="note">Object detection recognises common everyday objects only. It is not reliable for medical diagrams, charts, technical drawings, tiny objects or text. OCR and object detection libraries/models load from the internet the first time they are used. Scanned PDFs need OCR; encrypted or damaged PDFs may fail.</p></section>
+</main>
+<script>
+(() => {
+const $=id=>document.getElementById(id);
+let file=null,pdfjs=null,records=[],busy=false;
+const libs=[
+ ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','pdfjsLib'],
+ ['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js','pdfjsLib'],
+ ['https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js','pdfjsLib']
+];
+function script(src){return new Promise((ok,no)=>{let s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.append(s)})}
+async function loadPdf(){for(const [src,key] of libs){try{await script(src);if(window[key]){pdfjs=window[key];pdfjs.GlobalWorkerOptions.workerSrc=src.replace('pdf.min.js','pdf.worker.min.js');$('status').textContent='Ready. Select a PDF.';return}}catch(e){}}$('status').textContent='Could not load PDF.js. Check your internet connection and reload.'}
+function select(f){if(!f)return;if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf'){ $('status').textContent='Choose a PDF file.';return}file=f;records=[];$('filename').textContent=f.name+' · '+(f.size/1048576).toFixed(1)+' MB';$('run').disabled=!pdfjs||busy;$('clear').disabled=false;$('out').value='';setExport(false);$('status').textContent='PDF selected.'}
+function setExport(v){['copy','txt','md','json'].forEach(x=>$(x).disabled=!v)}
+function cleanText(items){let lines=[],line='',lastY=null;for(const it of items){if(!it.str)continue;let y=it.transform?.[5];if(lastY!==null&&y!==undefined&&Math.abs(y-lastY)>3){if(line.trim())lines.push(line.trim());line=''}line+=it.str;if(it.hasEOL){if(line.trim())lines.push(line.trim());line=''}lastY=y}if(line.trim())lines.push(line.trim());return lines.join('\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+async function loadTesseract(){if(!window.Tesseract)await script('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');return window.Tesseract}
+async function detectObjects(canvas){if(!window.cocoSsd){await script('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');await script('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js')}let model=await window.cocoSsd.load();let predictions=await model.detect(canvas,20,0.45);return predictions.map(p=>`${p.class} (${Math.round(p.score*100)}%)`)}
+function renderPage(page,scale=1.5){let vp=page.getViewport({scale});let c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);return page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise.then(()=>c)}
+function download(name,content,type){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([content],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+async function run(){if(!file||!pdfjs||busy)return;busy=true;$('run').disabled=true;$('status').textContent='Opening PDF…';$('bar').style.width='0%';$('preview').textContent='';records=[];
+let worker=null;
+try{
+let doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+let ocrWorker=null;
+for(let n=1;n<=doc.numPages;n++){
+$('status').textContent=`Processing page ${n} of ${doc.numPages}…`;
+let page=await doc.getPage(n),tc=await page.getTextContent(),text=cleanText(tc.items),canvas=null,objects=[];
+if($('ocr').checked&&text.length<35){
+ if(!ocrWorker){let T=await loadTesseract();ocrWorker=await T.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('status').textContent=`OCR page ${n}/${doc.numPages}: ${Math.round((m.progress||0)*100)}%`}})}
+ canvas=await renderPage(page,2);let result=await ocrWorker.recognize(canvas);let ocrText=(result.data.text||'').trim();if(ocrText)text=ocrText;
+}
+if(($('objects').checked||$('images').checked)&&!canvas)canvas=await renderPage(page,1.5);
+if($('objects').checked&&canvas){try{objects=await detectObjects(canvas)}catch(e){objects=['Object detection unavailable: '+e.message]}}
+if($('images').checked&&canvas){let wrap=document.createElement('div');wrap.className='thumb';let img=document.createElement('img');img.src=canvas.toDataURL('image/jpeg',.72);wrap.append(img,document.createTextNode('Page '+n));$('preview').append(wrap)}
+records.push({page:n,text,objects});
+$('bar').style.width=(n/doc.numPages*100)+'%';
+}
+if(ocrWorker)await ocrWorker.terminate();
+let md=`# ${file.name}\n\n`;
+for(const r of records){md+=`## Page ${r.page}\n\n${r.text||'[No text detected]'}\n\n`;if(r.objects.length)md+=`**Detected common objects:** ${r.objects.join(', ')}\n\n`;md+='---\n\n'}
+$('out').value=md;setExport(true);
+let empty=records.filter(r=>!r.text).length;
+$('status').textContent=`Done · ${doc.numPages} pages · ${records.reduce((a,r)=>a+r.text.length,0).toLocaleString()} text characters · ${empty} pages without detected text.`;
+await doc.destroy();
+}catch(e){$('status').textContent='Could not extract PDF: '+(e.message||e)}
+finally{busy=false;$('run').disabled=!file||!pdfjs}
+}
+$('pdf').addEventListener('change',e=>select(e.target.files[0]));
+$('run').addEventListener('click',run);
+$('clear').addEventListener('click',()=>{file=null;records=[];$('pdf').value='';$('filename').textContent='No PDF selected';$('out').value='';$('preview').textContent='Previews appear here when enabled.';$('run').disabled=true;$('clear').disabled=true;setExport(false);$('bar').style.width='0%';$('status').textContent='Ready.'});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('out').value);$('status').textContent='Copied.'}catch(e){$('out').select();document.execCommand('copy')}});
+$('txt').addEventListener('click',()=>download(file.name.replace(/\.pdf$/i,'')+'.txt',$('out').value,'text/plain;charset=utf-8'));
+$('md').addEventListener('click',()=>download(file.name.replace(/\.pdf$/i,'')+'.md',$('out').value,'text/markdown;charset=utf-8'));
+$('json').addEventListener('click',()=>download(file.name.replace(/\.pdf$/i,'')+'.json',JSON.stringify({source:file.name,pages:records},null,2),'application/json'));
+let drop=document.querySelector('.drop');['dragover','dragenter'].forEach(e=>drop.addEventListener(e,x=>{x.preventDefault();drop.style.borderColor='#78baff'}));['dragleave','drop'].forEach(e=>drop.addEventListener(e,x=>{x.preventDefault();drop.style.borderColor=''}));drop.addEventListener('drop',e=>select(e.dataTransfer.files[0]));
+loadPdf();
+})();
+</script>
+</body></html>
