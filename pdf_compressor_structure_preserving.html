@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>PDF Compressor — Structure Preserving</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#141f32;--panel2:#1c2a41;--line:#2b3b55;--text:#edf3ff;--muted:#a8b6cc;--accent:#8ba8ff;--green:#62d6a4;--amber:#ffd18a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:auto;padding:22px 16px 42px}.head h1{font-size:27px;line-height:1.2;margin:4px 0 7px}.head p{color:var(--muted);margin:0 0 20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0}
+.drop{display:block;text-align:center;padding:26px 14px;border:1.5px dashed #52698e;border-radius:13px;background:#101a2b;cursor:pointer}
+.drop b{display:block;font-size:17px;margin:7px}.drop small{color:var(--muted)}input[type=file]{display:none}
+.file{margin-top:12px;color:var(--muted);overflow-wrap:anywhere}
+button{border:0;border-radius:11px;padding:14px 16px;width:100%;font:700 16px system-ui;cursor:pointer;background:var(--accent);color:#0b1428;margin-top:12px}
+button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+h2{font-size:18px;margin:0 0 10px}label{font-weight:650;display:block;margin:14px 0 6px}
+select,input[type=password]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit}
+.note{font-size:13px;color:var(--muted)}.warning{color:var(--amber)}.status{margin-top:12px;min-height:23px;color:var(--muted);overflow-wrap:anywhere}
+.bar{height:7px;border-radius:20px;background:#293850;overflow:hidden;margin-top:8px}.bar i{display:block;width:0;height:100%;background:var(--green);transition:width .25s}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:var(--panel2);padding:12px;border-radius:11px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:18px}
+.ok{color:var(--green)}.bad{color:var(--amber)}.hidden{display:none}
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+<header class="head">
+<h1>PDF Compressor</h1>
+<p>Lossless structural optimization. Keeps PDF pages as PDF content instead of turning them into pictures.</p>
+</header>
+
+<section class="panel">
+<label class="drop" for="file"><div style="font-size:30px">📄</div><b>Select a PDF file</b><small>Choose a PDF stored on your device</small></label>
+<input id="file" type="file" accept=".pdf,application/pdf">
+<div id="fileInfo" class="file">No PDF selected</div>
+</section>
+
+<section class="panel">
+<h2>Optimization settings</h2>
+<label for="level">Optimization level</label>
+<select id="level">
+<option value="standard">Standard — safe lossless optimization</option>
+<option value="deep" selected>Deep — remove unused objects and recompress streams</option>
+</select>
+<p class="note">No page rasterization, image downsampling, or lossy image recompression. QPDF rewrites and optimizes the PDF's internal structure and streams.</p>
+<label for="password">Password (only if the PDF requires one)</label>
+<input id="password" type="password" autocomplete="off" placeholder="Leave blank for unprotected PDFs">
+<p class="note warning">A rewritten PDF may invalidate existing digital signatures. Some unusual or damaged PDFs may not be supported.</p>
+<button id="run" disabled>Optimize PDF</button>
+<div id="status" class="status" aria-live="polite"></div>
+<div class="bar"><i id="progress"></i></div>
+</section>
+
+<section id="result" class="panel hidden">
+<h2>Optimization complete</h2>
+<div class="stats">
+<div class="stat"><small>Original</small><strong id="before">—</strong></div>
+<div class="stat"><small>Optimized</small><strong id="after">—</strong></div>
+<div class="stat"><small>Change</small><strong id="change">—</strong></div>
+<div class="stat"><small>Pages</small><strong id="pageCount">—</strong></div>
+</div>
+<p id="resultNote" class="note"></p>
+<button id="save">Download optimized PDF</button>
+</section>
+
+<section class="panel">
+<h2>What this compressor preserves</h2>
+<p class="note"><span class="ok">✓</span> Selectable/searchable text · links · bookmarks · page sizes · vector graphics · annotations and form objects, where supported by QPDF.</p>
+<p class="note"><span class="ok">✓</span> All processing happens locally in your browser. The PDF is not uploaded.</p>
+<p class="note warning">This is lossless structural compression, not aggressive image compression. If a PDF is mostly scanned photos, the reduction may be small. Forcing large image reductions would require lossy image recompression and a more specialized PDF image-stream optimizer.</p>
+</section>
+
+<section class="panel">
+<h2>First use</h2>
+<p class="note">The QPDF WebAssembly engine is loaded from a public CDN the first time. An internet connection is required to load it. This standalone HTML does not contain the multi-megabyte WASM engine itself, so it is not a fully self-contained offline package.</p>
+</section>
+<footer>Single HTML interface · QPDF WebAssembly · Local processing</footer>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const fileInput = $('file');
+let file = null, resultBlob = null, resultName = 'optimized.pdf', worker = null;
+const fmt = n => {
+  if (n < 1024) return n + ' B';
+  const u = ['KB','MB','GB']; let v=n/1024,i=0;
+  while(v>=1024 && i<u.length-1){v/=1024;i++}
+  return v.toFixed(2)+' '+u[i];
+};
+function status(message,pct){
+  $('status').textContent=message;
+  $('progress').style.width=Math.max(0,Math.min(100,pct))+'%';
+}
+function makeWorker(){
+  const source = `
+    import { configure, optimize, inspect } from 'https://esm.sh/@arshad-shah/qpdf-wasm@0.1.0';
+    configure({ wasmUrl: 'https://cdn.jsdelivr.net/npm/@arshad-shah/qpdf-wasm@0.1.0/dist/qpdf.wasm' });
+    self.onmessage = async ({data}) => {
+      try {
+        const input = new Uint8Array(data.bytes);
+        const meta = await inspect(input, data.password || undefined);
+        const options = data.level === 'standard'
+          ? {objectStreams:'generate',compressStreams:true,recompressFlate:false,removeUnreferenced:false,linearize:false}
+          : {objectStreams:'generate',compressStreams:true,recompressFlate:true,removeUnreferenced:true,linearize:false};
+        const out = await optimize(input, {...options, ...(data.password ? {password:data.password} : {})});
+        self.postMessage({ok:true,bytes:out.bytes.buffer,warnings:out.warnings||[],pages:meta.pageCount,encrypted:meta.encrypted},[out.bytes.buffer]);
+      } catch(e) {
+        self.postMessage({ok:false,error:(e && e.message) ? e.message : String(e),code:e && e.code});
+      }
+    };
+  `;
+  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+  const w=new Worker(url,{type:'module'});
+  w.addEventListener('error',e=>{status('Worker failed to load the PDF engine. Check your connection and reload. '+(e.message||''),0);$('run').disabled=!file;});
+  return {w,url};
+}
+fileInput.addEventListener('change',()=>{
+  file=fileInput.files?.[0]||null;resultBlob=null;$('result').classList.add('hidden');
+  $('fileInfo').textContent=file?file.name+' · '+fmt(file.size):'No PDF selected';
+  $('run').disabled=!file;status('',0);
+});
+$('run').addEventListener('click',async()=>{
+  if(!file)return;
+  $('run').disabled=true;$('result').classList.add('hidden');resultBlob=null;
+  status('Starting QPDF WebAssembly…',8);
+  try{
+    if(worker)worker.terminate();
+    const made=makeWorker();worker=made.w;
+    const bytes=await file.arrayBuffer();
+    status('Optimizing PDF locally. Large files may take some time…',35);
+    const response=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Processing timed out. Try a smaller PDF.')),180000);
+      const onMessage=e=>{clearTimeout(timer);worker.removeEventListener('message',onMessage);resolve(e.data)};
+      worker.addEventListener('message',onMessage);
+      worker.postMessage({bytes,level:$('level').value,password:$('password').value},[bytes]);
+    });
+    if(!response.ok)throw new Error(response.error+(response.code?' ('+response.code+')':''));
+    resultBlob=new Blob([response.bytes],{type:'application/pdf'});
+    resultName=file.name.replace(/\.pdf$/i,'')+'-optimized.pdf';
+    const delta=file.size-resultBlob.size, pct=file.size?Math.abs(delta)/file.size*100:0;
+    $('before').textContent=fmt(file.size);$('after').textContent=fmt(resultBlob.size);
+    $('change').textContent=delta>=0?pct.toFixed(1)+'% smaller':pct.toFixed(1)+'% larger';
+    $('change').className=delta>=0?'ok':'bad';
+    $('pageCount').textContent=response.pages==null?'—':response.pages;
+    $('resultNote').textContent=delta>0?'Reduced by '+fmt(delta)+'. '+(response.warnings.length?'QPDF reported: '+response.warnings.join(' | '):'')
+      :delta===0?'The optimized file is the same size. This PDF may already be optimized. '+(response.warnings.join(' | ')):'The optimized file is larger. Keep the original; this PDF may already be compressed.';
+    $('result').classList.remove('hidden');status('Done. Your PDF stayed in PDF format.',100);
+  }catch(e){
+    console.error(e);status('Could not optimize this PDF: '+(e.message||String(e)),0);
+  }finally{$('run').disabled=!file;}
+});
+$('save').addEventListener('click',()=>{
+  if(!resultBlob)return;
+  const url=URL.createObjectURL(resultBlob),a=document.createElement('a');
+  a.href=url;a.download=resultName;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+});
+</script>
+</body>
+</html>
