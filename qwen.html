@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Qwen2.5-0.5B Chat</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #161925;
+    --panel-2: #1d2130;
+    --border: #2a2f42;
+    --text: #e8e9ee;
+    --text-dim: #9a9fb3;
+    --accent: #7c5cff;
+    --accent-2: #4ade80;
+    --user-bubble: #2d3250;
+    --bot-bubble: #1d2130;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 0 16px;
+  }
+  header {
+    padding: 18px 4px 10px 4px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .dot.ready { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
+  .dot.loading { background: #f5a623; animation: pulse 1.2s infinite; }
+  .dot.error { background: var(--danger); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  #status-text { font-size: 12px; color: var(--text-dim); }
+
+  #progress-wrap { padding: 2px 4px; }
+  #progress-bar-track {
+    width: 100%;
+    height: 4px;
+    background: var(--panel-2);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  #progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transition: width .2s ease;
+  }
+  #progress-detail {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 4px 12px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .msg-row { display: flex; gap: 10px; align-items: flex-start; }
+  .msg-row.user { flex-direction: row-reverse; }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; flex-shrink: 0;
+  }
+  .avatar.bot { background: linear-gradient(135deg, var(--accent), #5b8cff); }
+  .avatar.user { background: var(--panel-2); color: var(--text-dim); }
+  .bubble {
+    max-width: 78%;
+    padding: 10px 14px;
+    border-radius: 14px;
+    line-height: 1.5;
+    font-size: 14.5px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
+  .msg-row.user .bubble {
+    background: var(--user-bubble);
+    border-top-right-radius: 4px;
+  }
+  .msg-row.bot .bubble {
+    background: var(--bot-bubble);
+    border: 1px solid var(--border);
+    border-top-left-radius: 4px;
+  }
+  .bubble.typing::after {
+    content: "▍";
+    animation: blink 1s step-start infinite;
+    color: var(--text-dim);
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .empty-state {
+    margin: auto;
+    text-align: center;
+    color: var(--text-dim);
+    padding: 20px;
+  }
+  .empty-state h2 { color: var(--text); font-size: 18px; margin-bottom: 6px; }
+  .empty-state p { font-size: 13px; line-height: 1.6; max-width: 420px; margin: 0 auto; }
+
+  footer { padding: 12px 4px 18px 4px; border-top: 1px solid var(--border); }
+  .composer {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 8px 8px 8px 14px;
+  }
+  #input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 14.5px;
+    font-family: inherit;
+    resize: none;
+    max-height: 140px;
+    padding: 6px 0;
+  }
+  #input::placeholder { color: var(--text-dim); }
+  #send-btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity .15s, transform .1s;
+  }
+  #send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  #send-btn:not(:disabled):active { transform: scale(0.92); }
+  .hint { font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center; }
+  #reset-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #reset-btn:hover { color: var(--text); border-color: var(--text-dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span class="dot" id="status-dot"></span>Qwen2.5-0.5B — Local Chat</h1>
+    <button id="reset-btn" title="Clear conversation">Reset</button>
+  </header>
+
+  <div id="progress-wrap">
+    <div id="status-text">Preparing…</div>
+    <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
+    <div id="progress-detail"></div>
+  </div>
+
+  <div id="messages">
+    <div class="empty-state" id="empty-state">
+      <h2>Runs entirely on your device</h2>
+      <p>
+        This uses wllama (llama.cpp compiled to WebAssembly) to run a 4-bit
+        quantized GGUF build of Qwen2.5-0.5B-Instruct (~400&nbsp;MB) directly in
+        this tab — a much smaller memory footprint than a full ONNX runtime.
+        Nothing is sent to a server. The first load downloads the model and
+        caches it, so later visits start instantly.
+      </p>
+    </div>
+  </div>
+
+  <footer>
+    <div class="composer">
+      <textarea id="input" rows="1" placeholder="Loading model…" disabled></textarea>
+      <button id="send-btn" disabled aria-label="Send">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+      </button>
+    </div>
+    <div class="hint">Enter to send · Shift+Enter for a new line</div>
+  </footer>
+</div>
+
+<script type="module">
+  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/index.js";
+  import WasmFromCDN from "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm-from-cdn.js";
+
+  // Small, memory-conscious GGUF build: Q4_K_M quant (~400MB) instead of the
+  // ~1GB+ a full-precision ONNX runtime would need to keep resident.
+  const HF_MODEL = { repo: "bartowski/Qwen2.5-0.5B-Instruct-GGUF", quant: "Q4_K_M" };
+
+  const statusDot = document.getElementById("status-dot");
+  const statusText = document.getElementById("status-text");
+  const progressWrap = document.getElementById("progress-wrap");
+  const progressFill = document.getElementById("progress-bar-fill");
+  const progressDetail = document.getElementById("progress-detail");
+  const messagesEl = document.getElementById("messages");
+  const emptyState = document.getElementById("empty-state");
+  const inputEl = document.getElementById("input");
+  const sendBtn = document.getElementById("send-btn");
+  const resetBtn = document.getElementById("reset-btn");
+
+  let wllama = null;
+  let history = [];
+  let busy = false;
+
+  function setDot(state) { statusDot.className = "dot " + state; }
+
+  function autoResize() {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(140, inputEl.scrollHeight) + "px";
+  }
+  inputEl.addEventListener("input", autoResize);
+
+  function scrollToBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+  function addMessage(role, text) {
+    if (emptyState && emptyState.parentNode) emptyState.remove();
+    const row = document.createElement("div");
+    row.className = "msg-row " + (role === "user" ? "user" : "bot");
+    const avatar = document.createElement("div");
+    avatar.className = "avatar " + (role === "user" ? "user" : "bot");
+    avatar.textContent = role === "user" ? "You" : "Qw";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    messagesEl.appendChild(row);
+    scrollToBottom();
+    return bubble;
+  }
+
+  async function init() {
+    try {
+      setDot("loading");
+      statusText.textContent = "Downloading model (Q4_K_M, ~400 MB)…";
+
+      // Low-memory config: small context window keeps the KV cache tiny,
+      // and we cap threads rather than spinning up a large worker pool.
+      const threads = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
+
+      wllama = new Wllama(WasmFromCDN);
+      await wllama.loadModelFromHF(HF_MODEL, {
+        n_ctx: 2048,
+        n_threads: threads,
+        n_batch: 128,
+        jinja: true,
+        progressCallback: ({ loaded, total }) => {
+          const pct = total ? Math.min(100, (loaded / total) * 100) : 0;
+          progressFill.style.width = pct.toFixed(1) + "%";
+          progressDetail.textContent =
+            `${(loaded / 1e6).toFixed(1)} MB / ${(total / 1e6).toFixed(1)} MB`;
+        },
+      });
+
+      progressWrap.style.display = "none";
+      setDot("ready");
+      statusText.textContent = "Ready";
+      inputEl.disabled = false;
+      inputEl.placeholder = "Message Qwen2.5-0.5B…";
+      sendBtn.disabled = false;
+      inputEl.focus();
+    } catch (err) {
+      console.error(err);
+      setDot("error");
+      statusText.textContent = "Failed to load model";
+      progressDetail.textContent = String(err && err.message ? err.message : err);
+    }
+  }
+
+  async function send() {
+    const text = inputEl.value.trim();
+    if (!text || busy || !wllama) return;
+
+    busy = true;
+    sendBtn.disabled = true;
+    inputEl.value = "";
+    autoResize();
+
+    addMessage("user", text);
+    history.push({ role: "user", content: text });
+
+    const botBubble = addMessage("bot", "");
+    botBubble.classList.add("typing");
+
+    let full = "";
+    try {
+      const stream = await wllama.createChatCompletion({
+        messages: history,
+        stream: true,
+        max_tokens: 400,
+        temperature: 0.7,
+        top_k: 40,
+        top_p: 0.9,
+      });
+
+      for await (const chunk of stream) {
+        const delta = chunk?.choices?.[0]?.delta?.content;
+        if (delta) {
+          full += delta;
+          botBubble.textContent = full;
+          scrollToBottom();
+        }
+      }
+
+      const reply = full.trim();
+      botBubble.textContent = reply;
+      history.push({ role: "assistant", content: reply });
+    } catch (err) {
+      console.error(err);
+      botBubble.textContent = "Something went wrong generating a reply: " + (err?.message || err);
+    } finally {
+      botBubble.classList.remove("typing");
+      busy = false;
+      sendBtn.disabled = false;
+      scrollToBottom();
+      inputEl.focus();
+    }
+  }
+
+  sendBtn.addEventListener("click", send);
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  resetBtn.addEventListener("click", () => {
+    history = [];
+    messagesEl.innerHTML = "";
+    const es = document.createElement("div");
+    es.className = "empty-state";
+    es.innerHTML = "<h2>Conversation cleared</h2><p>Start a new conversation below.</p>";
+    messagesEl.appendChild(es);
+  });
+
+  init();
+</script>
+</body>
+</html>
