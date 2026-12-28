@@ -61,9 +61,7 @@
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
   #status-text { font-size: 12px; color: var(--text-dim); }
 
-  #progress-wrap {
-    padding: 2px 4px;
-  }
+  #progress-wrap { padding: 2px 4px; }
   #progress-bar-track {
     width: 100%;
     height: 4px;
@@ -138,10 +136,7 @@
   .empty-state h2 { color: var(--text); font-size: 18px; margin-bottom: 6px; }
   .empty-state p { font-size: 13px; line-height: 1.6; max-width: 420px; margin: 0 auto; }
 
-  footer {
-    padding: 12px 4px 18px 4px;
-    border-top: 1px solid var(--border);
-  }
+  footer { padding: 12px 4px 18px 4px; border-top: 1px solid var(--border); }
   .composer {
     display: flex;
     gap: 8px;
@@ -177,12 +172,7 @@
   }
   #send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   #send-btn:not(:disabled):active { transform: scale(0.92); }
-  .hint {
-    font-size: 11px;
-    color: var(--text-dim);
-    margin-top: 8px;
-    text-align: center;
-  }
+  .hint { font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center; }
   #reset-btn {
     background: transparent;
     border: 1px solid var(--border);
@@ -210,11 +200,13 @@
 
   <div id="messages">
     <div class="empty-state" id="empty-state">
-      <h2>Runs entirely in your browser</h2>
+      <h2>Runs entirely on your device</h2>
       <p>
-        This loads Qwen2.5-0.5B-Instruct with transformers.js and runs every reply
-        on your own device — nothing is sent to a server. The first load downloads
-        the model (a few hundred MB) and caches it, so later visits start instantly.
+        This uses wllama (llama.cpp compiled to WebAssembly) to run a 4-bit
+        quantized GGUF build of Qwen2.5-0.5B-Instruct (~400&nbsp;MB) directly in
+        this tab — a much smaller memory footprint than a full ONNX runtime.
+        Nothing is sent to a server. The first load downloads the model and
+        caches it, so later visits start instantly.
       </p>
     </div>
   </div>
@@ -231,9 +223,17 @@
 </div>
 
 <script type="module">
-  import { pipeline, TextStreamer } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.2.3";
+  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/index.js";
 
-  const MODEL_ID = "onnx-community/Qwen2.5-0.5B-Instruct";
+  // The package's own wasm-from-cdn.js helper isn't actually published (only its
+  // .d.ts is), so point straight at the real wasm binary on the CDN instead.
+  const CONFIG_PATHS = {
+    default: "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama.wasm",
+  };
+
+  // Small, memory-conscious GGUF build: Q4_K_M quant (~400MB) instead of the
+  // ~1GB+ a full-precision ONNX runtime would need to keep resident.
+  const HF_MODEL = { repo: "bartowski/Qwen2.5-0.5B-Instruct-GGUF", quant: "Q4_K_M" };
 
   const statusDot = document.getElementById("status-dot");
   const statusText = document.getElementById("status-text");
@@ -246,27 +246,19 @@
   const sendBtn = document.getElementById("send-btn");
   const resetBtn = document.getElementById("reset-btn");
 
-  let generator = null;
+  let wllama = null;
   let history = [];
   let busy = false;
-  const fileProgress = new Map();
 
-  function setDot(state) {
-    statusDot.className = "dot " + state;
-  }
+  function setDot(state) { statusDot.className = "dot " + state; }
 
-  function updateOverallProgress() {
-    if (fileProgress.size === 0) return;
-    let total = 0, loaded = 0;
-    for (const p of fileProgress.values()) {
-      total += p.total || 0;
-      loaded += p.loaded || 0;
-    }
-    const pct = total > 0 ? Math.min(100, (loaded / total) * 100) : 0;
-    progressFill.style.width = pct.toFixed(1) + "%";
-    progressDetail.textContent =
-      `${(loaded / 1e6).toFixed(1)} MB / ${(total / 1e6).toFixed(1)} MB`;
+  function showFatalError(err) {
+    setDot("error");
+    statusText.textContent = "Failed to load model";
+    progressDetail.textContent = String(err && (err.message || err));
   }
+  window.addEventListener("error", (e) => showFatalError(e.error || e.message));
+  window.addEventListener("unhandledrejection", (e) => showFatalError(e.reason));
 
   function autoResize() {
     inputEl.style.height = "auto";
@@ -274,12 +266,10 @@
   }
   inputEl.addEventListener("input", autoResize);
 
-  function scrollToBottom() {
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-  }
+  function scrollToBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
 
   function addMessage(role, text) {
-    if (emptyState) emptyState.remove();
+    if (emptyState && emptyState.parentNode) emptyState.remove();
     const row = document.createElement("div");
     row.className = "msg-row " + (role === "user" ? "user" : "bot");
     const avatar = document.createElement("div");
@@ -298,19 +288,23 @@
   async function init() {
     try {
       setDot("loading");
-      statusText.textContent = "Downloading model files…";
+      statusText.textContent = "Downloading model (Q4_K_M, ~400 MB)…";
 
-      generator = await pipeline("text-generation", MODEL_ID, {
-        dtype: "q4",
-        progress_callback: (data) => {
-          if (data.status === "progress" && data.file) {
-            fileProgress.set(data.file, { loaded: data.loaded, total: data.total });
-            updateOverallProgress();
-          } else if (data.status === "done" && data.file) {
-            progressDetail.textContent = `Finished ${data.file}`;
-          } else if (data.status === "ready") {
-            statusText.textContent = "Warming up…";
-          }
+      // Low-memory config: small context window keeps the KV cache tiny,
+      // and we cap threads rather than spinning up a large worker pool.
+      const threads = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
+
+      wllama = new Wllama(CONFIG_PATHS);
+      await wllama.loadModelFromHF(HF_MODEL, {
+        n_ctx: 2048,
+        n_threads: threads,
+        n_batch: 128,
+        jinja: true,
+        progressCallback: ({ loaded, total }) => {
+          const pct = total ? Math.min(100, (loaded / total) * 100) : 0;
+          progressFill.style.width = pct.toFixed(1) + "%";
+          progressDetail.textContent =
+            `${(loaded / 1e6).toFixed(1)} MB / ${(total / 1e6).toFixed(1)} MB`;
         },
       });
 
@@ -331,7 +325,7 @@
 
   async function send() {
     const text = inputEl.value.trim();
-    if (!text || busy || !generator) return;
+    if (!text || busy || !wllama) return;
 
     busy = true;
     sendBtn.disabled = true;
@@ -344,33 +338,27 @@
     const botBubble = addMessage("bot", "");
     botBubble.classList.add("typing");
 
-    let streamed = "";
-    const streamer = new TextStreamer(generator.tokenizer, {
-      skip_prompt: true,
-      skip_special_tokens: true,
-      callback_function: (chunk) => {
-        streamed += chunk;
-        botBubble.textContent = streamed;
-        scrollToBottom();
-      },
-    });
-
+    let full = "";
     try {
-      const output = await generator(history, {
-        max_new_tokens: 512,
+      const stream = await wllama.createChatCompletion({
+        messages: history,
+        stream: true,
+        max_tokens: 400,
         temperature: 0.7,
+        top_k: 40,
         top_p: 0.9,
-        do_sample: true,
-        streamer,
       });
 
-      let reply = streamed.trim();
-      if (!reply) {
-        const last = output[0]?.generated_text;
-        if (Array.isArray(last)) {
-          reply = last[last.length - 1]?.content ?? "";
+      for await (const chunk of stream) {
+        const delta = chunk?.choices?.[0]?.delta?.content;
+        if (delta) {
+          full += delta;
+          botBubble.textContent = full;
+          scrollToBottom();
         }
       }
+
+      const reply = full.trim();
       botBubble.textContent = reply;
       history.push({ role: "assistant", content: reply });
     } catch (err) {
