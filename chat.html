@@ -343,10 +343,10 @@
       const stream = await wllama.createChatCompletion({
         messages: history,
         stream: true,
-        max_tokens: 400,
-        temperature: 0.7,
-        top_k: 40,
-        top_p: 0.9,
+        max_tokens: 40000000,
+        temperature: 1,
+        top_k: 40000,
+        top_p: 1,
       });
 
       for await (const chunk of stream) {
