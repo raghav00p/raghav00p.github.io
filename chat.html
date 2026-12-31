@@ -3,15 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Qwen2.5-0.5B Chat</title>
+<title>Qwen Chat</title>
 <style>
   :root {
-    --bg: #0f1115;
+    --bg: #0b0d12;
+    --sidebar: #0f1218;
     --panel: #161925;
     --panel-2: #1d2130;
-    --border: #2a2f42;
+    --border: #262b3d;
     --text: #e8e9ee;
     --text-dim: #9a9fb3;
+    --text-dimmer: #666c82;
     --accent: #7c5cff;
     --accent-2: #4ade80;
     --user-bubble: #2d3250;
@@ -19,378 +21,636 @@
     --danger: #ff6b6b;
   }
   * { box-sizing: border-box; }
+  [x-cloak] { display: none !important; }
   html, body {
     height: 100%;
     margin: 0;
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 14.5px;
   }
-  #app {
+  #app { display: flex; height: 100vh; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 260px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    max-width: 760px;
-    margin: 0 auto;
-    padding: 0 16px;
+    padding: 10px;
+    gap: 10px;
+    transition: margin-left .2s ease;
   }
+  .new-chat-btn {
+    display: flex; align-items: center; gap: 8px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .new-chat-btn:hover { background: var(--panel); }
+  .conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .conv-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+  .conv-item:hover { background: var(--panel); color: var(--text); }
+  .conv-item.active { background: var(--panel-2); color: var(--text); }
+  .conv-item span.title {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+  }
+  .conv-item button.del {
+    background: none; border: none; color: var(--text-dimmer);
+    cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 4px; flex-shrink:0;
+  }
+  .conv-item button.del:hover { color: var(--danger); background: rgba(255,107,107,.1); }
+  .sidebar-footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .sidebar-footer button {
+    display: flex; align-items: center; gap: 8px;
+    background: transparent; border: none; color: var(--text-dim);
+    padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; text-align: left;
+  }
+  .sidebar-footer button:hover { background: var(--panel); color: var(--text); }
+
+  /* Main */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   header {
-    padding: 18px 4px 10px 4px;
+    padding: 14px 20px;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
+  header .title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
   header h1 {
-    font-size: 16px;
+    font-size: 14.5px;
     font-weight: 600;
     margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    background: var(--text-dim);
-    flex-shrink: 0;
+  #menu-btn {
+    display: none;
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    border-radius: 8px; width: 32px; height: 32px; cursor: pointer; flex-shrink: 0;
   }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); flex-shrink: 0; }
   .dot.ready { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
   .dot.loading { background: #f5a623; animation: pulse 1.2s infinite; }
   .dot.error { background: var(--danger); }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-  #status-text { font-size: 12px; color: var(--text-dim); }
+  #status-text { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
 
-  #progress-wrap { padding: 2px 4px; }
-  #progress-bar-track {
-    width: 100%;
-    height: 4px;
-    background: var(--panel-2);
-    border-radius: 4px;
-    overflow: hidden;
-    margin-top: 6px;
-  }
-  #progress-bar-fill {
-    height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
-    transition: width .2s ease;
-  }
-  #progress-detail {
-    font-size: 11px;
-    color: var(--text-dim);
-    margin-top: 4px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  #progress-wrap { padding: 8px 20px 0 20px; }
+  #progress-bar-track { width: 100%; height: 4px; background: var(--panel-2); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  #progress-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .2s ease; }
+  #progress-detail { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
 
   #messages {
-    flex: 1;
-    overflow-y: auto;
-    padding: 20px 4px 12px 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px;
+    max-width: 820px; width: 100%; margin: 0 auto;
   }
   .msg-row { display: flex; gap: 10px; align-items: flex-start; }
   .msg-row.user { flex-direction: row-reverse; }
   .avatar {
     width: 28px; height: 28px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
-    font-size: 13px; font-weight: 700; flex-shrink: 0;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
   }
   .avatar.bot { background: linear-gradient(135deg, var(--accent), #5b8cff); }
   .avatar.user { background: var(--panel-2); color: var(--text-dim); }
   .bubble {
-    max-width: 78%;
-    padding: 10px 14px;
-    border-radius: 14px;
-    line-height: 1.5;
-    font-size: 14.5px;
-    white-space: pre-wrap;
-    word-wrap: break-word;
+    max-width: 78%; padding: 10px 14px; border-radius: 14px; line-height: 1.55;
+    font-size: 14.5px; white-space: pre-wrap; word-wrap: break-word;
   }
-  .msg-row.user .bubble {
-    background: var(--user-bubble);
-    border-top-right-radius: 4px;
-  }
-  .msg-row.bot .bubble {
-    background: var(--bot-bubble);
-    border: 1px solid var(--border);
-    border-top-left-radius: 4px;
-  }
-  .bubble.typing::after {
-    content: "▍";
-    animation: blink 1s step-start infinite;
-    color: var(--text-dim);
-  }
+  .msg-row.user .bubble { background: var(--user-bubble); border-top-right-radius: 4px; }
+  .msg-row.bot .bubble { background: var(--bot-bubble); border: 1px solid var(--border); border-top-left-radius: 4px; }
+  .bubble.typing::after { content: "▍"; animation: blink 1s step-start infinite; color: var(--text-dim); }
   @keyframes blink { 50% { opacity: 0; } }
 
-  .empty-state {
-    margin: auto;
-    text-align: center;
-    color: var(--text-dim);
-    padding: 20px;
-  }
+  .empty-state { margin: auto; text-align: center; color: var(--text-dim); padding: 20px; max-width: 460px; }
   .empty-state h2 { color: var(--text); font-size: 18px; margin-bottom: 6px; }
-  .empty-state p { font-size: 13px; line-height: 1.6; max-width: 420px; margin: 0 auto; }
+  .empty-state p { font-size: 13px; line-height: 1.6; }
 
-  footer { padding: 12px 4px 18px 4px; border-top: 1px solid var(--border); }
+  footer { padding: 10px 20px 18px 20px; }
+  .composer-wrap { max-width: 820px; margin: 0 auto; }
   .composer {
-    display: flex;
-    gap: 8px;
-    align-items: flex-end;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    display: flex; gap: 8px; align-items: flex-end;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
     padding: 8px 8px 8px 14px;
   }
   #input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: var(--text);
-    font-size: 14.5px;
-    font-family: inherit;
-    resize: none;
-    max-height: 140px;
-    padding: 6px 0;
+    flex: 1; background: transparent; border: none; outline: none; color: var(--text);
+    font-size: 14.5px; font-family: inherit; resize: none; max-height: 140px; padding: 6px 0;
   }
   #input::placeholder { color: var(--text-dim); }
   #send-btn {
-    background: var(--accent);
-    color: white;
-    border: none;
-    border-radius: 10px;
-    width: 38px; height: 38px;
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: opacity .15s, transform .1s;
+    background: var(--accent); color: white; border: none; border-radius: 10px;
+    width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; transition: opacity .15s, transform .1s;
   }
   #send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   #send-btn:not(:disabled):active { transform: scale(0.92); }
   .hint { font-size: 11px; color: var(--text-dim); margin-top: 8px; text-align: center; }
-  #reset-btn {
-    background: transparent;
-    border: 1px solid var(--border);
-    color: var(--text-dim);
-    font-size: 12px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    cursor: pointer;
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px;
   }
-  #reset-btn:hover { color: var(--text); border-color: var(--text-dim); }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+    width: 100%; max-width: 480px; max-height: 80vh; overflow-y: auto; padding: 22px;
+  }
+  .modal h2 { margin: 0 0 14px 0; font-size: 16px; }
+  .modal label { display: block; font-size: 12.5px; color: var(--text-dim); margin: 14px 0 6px 0; }
+  .modal label:first-of-type { margin-top: 0; }
+  .modal textarea, .modal input[type=text] {
+    width: 100%; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); padding: 9px 11px; font-family: inherit; font-size: 13.5px; resize: vertical;
+  }
+  .modal textarea { min-height: 64px; }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .checkbox-row label { margin: 0; color: var(--text); font-size: 13px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .btn {
+    padding: 8px 16px; border-radius: 8px; font-size: 13px; cursor: pointer; border: 1px solid var(--border);
+    background: transparent; color: var(--text-dim);
+  }
+  .btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
+  .btn:hover { color: var(--text); }
+  .memory-add { display: flex; gap: 8px; margin-bottom: 12px; }
+  .memory-add input { flex: 1; }
+  .memory-item {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    padding: 9px 10px; border-radius: 8px; background: var(--panel-2); margin-bottom: 6px; font-size: 13px;
+  }
+  .memory-item span { flex: 1; line-height: 1.4; }
+  .memory-item button { background: none; border: none; color: var(--text-dimmer); cursor: pointer; flex-shrink: 0; }
+  .memory-item button:hover { color: var(--danger); }
+  .memory-empty { color: var(--text-dim); font-size: 13px; text-align: center; padding: 20px 0; }
+
+  @media (max-width: 760px) {
+    .sidebar { position: fixed; z-index: 40; height: 100vh; margin-left: -270px; }
+    .sidebar.open { margin-left: 0; }
+    #menu-btn { display: flex; align-items: center; justify-content: center; }
+  }
 </style>
 </head>
 <body>
-<div id="app">
-  <header>
-    <h1><span class="dot" id="status-dot"></span>Qwen2.5-0.5B — Local Chat</h1>
-    <button id="reset-btn" title="Clear conversation">Reset</button>
-  </header>
+<div id="app" x-data="chatApp()" x-init="init()">
 
-  <div id="progress-wrap">
-    <div id="status-text">Preparing…</div>
-    <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
-    <div id="progress-detail"></div>
-  </div>
+  <!-- Sidebar -->
+  <aside class="sidebar" :class="{open: sidebarOpen}">
+    <button class="new-chat-btn" @click="newConversation()">+ New chat</button>
+    <div class="conv-list">
+      <template x-for="c in conversations" :key="c.id">
+        <div class="conv-item" :class="{active: c.id === currentId}" @click="openConversation(c.id)">
+          <span class="title" x-text="c.title"></span>
+          <button class="del" @click.stop="deleteConversation(c.id)" title="Delete">×</button>
+        </div>
+      </template>
+    </div>
+    <div class="sidebar-footer">
+      <button @click="memoryModalOpen = true; sidebarOpen=false">🧠 Memory (<span x-text="memories.length"></span>)</button>
+      <button @click="settingsModalOpen = true; sidebarOpen=false">⚙️ Custom instructions</button>
+    </div>
+  </aside>
 
-  <div id="messages">
-    <div class="empty-state" id="empty-state">
-      <h2>Runs entirely on your device</h2>
-      <p>
-        This uses wllama (llama.cpp compiled to WebAssembly) to run a 4-bit
-        quantized GGUF build of Qwen2.5-0.5B-Instruct (~400&nbsp;MB) directly in
-        this tab — a much smaller memory footprint than a full ONNX runtime.
-        Nothing is sent to a server. The first load downloads the model and
-        caches it, so later visits start instantly.
-      </p>
+  <!-- Main -->
+  <main class="main">
+    <header>
+      <div class="title-wrap">
+        <button id="menu-btn" @click="sidebarOpen = !sidebarOpen">☰</button>
+        <span class="dot" :class="modelStatus"></span>
+        <h1 x-text="currentConversation ? currentConversation.title : 'Qwen Chat'"></h1>
+      </div>
+      <span id="status-text" x-text="statusText"></span>
+    </header>
+
+    <div id="progress-wrap" x-show="modelStatus !== 'ready'" x-cloak>
+      <div id="progress-bar-track"><div id="progress-bar-fill" :style="`width:${progressPct}%`"></div></div>
+      <div id="progress-detail" x-text="progressDetail"></div>
+    </div>
+
+    <div id="messages" x-ref="messagesEl">
+      <div class="empty-state" x-show="messages.length === 0">
+        <h2>Qwen2.5-0.5B, running on your device</h2>
+        <p>
+          Chats, memory and custom instructions are stored locally in this
+          browser (IndexedDB via Dexie) — nothing leaves your machine. Replies
+          come from a 4-bit GGUF build of Qwen2.5-0.5B via wllama (llama.cpp/WASM).
+        </p>
+      </div>
+      <template x-for="(m, i) in messages" :key="m.id ?? i">
+        <div class="msg-row" :class="m.role === 'user' ? 'user' : 'bot'">
+          <div class="avatar" :class="m.role === 'user' ? 'user' : 'bot'" x-text="m.role === 'user' ? 'You' : 'Qw'"></div>
+          <div class="bubble" :class="{typing: busy && i === messages.length - 1 && m.role === 'assistant'}" x-text="m.content"></div>
+        </div>
+      </template>
+    </div>
+
+    <footer>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="input" x-ref="inputEl" rows="1" x-model="input"
+            :placeholder="modelStatus === 'ready' ? 'Message Qwen2.5-0.5B…' : 'Loading model…'"
+            :disabled="modelStatus !== 'ready'"
+            @input="autoResize()"
+            @keydown.enter.prevent="if (!$event.shiftKey) send()"></textarea>
+          <button id="send-btn" @click="send()" :disabled="modelStatus !== 'ready' || busy || !input.trim()" aria-label="Send">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+        <div class="hint">Enter to send · Shift+Enter for a new line</div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Settings modal -->
+  <div class="modal-backdrop" x-show="settingsModalOpen" x-cloak @click.self="settingsModalOpen = false">
+    <div class="modal">
+      <h2>Custom instructions</h2>
+      <label>What should the assistant know about you?</label>
+      <textarea x-model="draftInstructions.about" placeholder="e.g. I'm a backend developer who prefers Python; I live in IST."></textarea>
+      <label>How should the assistant respond?</label>
+      <textarea x-model="draftInstructions.style" placeholder="e.g. Be concise, skip disclaimers, use code blocks for code."></textarea>
+      <div class="checkbox-row">
+        <input type="checkbox" id="auto-mem" x-model="draftAutoMemory">
+        <label for="auto-mem">Automatically remember facts from conversations</label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" @click="settingsModalOpen = false">Cancel</button>
+        <button class="btn primary" @click="saveSettings()">Save</button>
+      </div>
     </div>
   </div>
 
-  <footer>
-    <div class="composer">
-      <textarea id="input" rows="1" placeholder="Loading model…" disabled></textarea>
-      <button id="send-btn" disabled aria-label="Send">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-      </button>
+  <!-- Memory modal -->
+  <div class="modal-backdrop" x-show="memoryModalOpen" x-cloak @click.self="memoryModalOpen = false">
+    <div class="modal">
+      <h2>Saved memory</h2>
+      <div class="memory-add">
+        <input type="text" x-model="newMemoryText" placeholder="Add something to remember…" @keydown.enter="addMemory()">
+        <button class="btn primary" @click="addMemory()">Add</button>
+      </div>
+      <template x-if="memories.length === 0">
+        <div class="memory-empty">Nothing saved yet. Memories you add here — or that the model notices automatically — show up as context in every chat.</div>
+      </template>
+      <template x-for="mem in memories" :key="mem.id">
+        <div class="memory-item">
+          <span x-text="mem.content"></span>
+          <button @click="deleteMemory(mem.id)" title="Delete">×</button>
+        </div>
+      </template>
+      <div class="modal-actions">
+        <button class="btn" @click="memoryModalOpen = false">Close</button>
+      </div>
     </div>
-    <div class="hint">Enter to send · Shift+Enter for a new line</div>
-  </footer>
+  </div>
+
 </div>
 
-<script type="module">
-  import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/index.js";
-
-  // The package's own wasm-from-cdn.js helper isn't actually published (only its
-  // .d.ts is), so point straight at the real wasm binary on the CDN instead.
-  const CONFIG_PATHS = {
-    default: "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama.wasm",
-  };
-
-  // Small, memory-conscious GGUF build: Q4_K_M quant (~400MB) instead of the
-  // ~1GB+ a full-precision ONNX runtime would need to keep resident.
+<script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
+<script>
   const HF_MODEL = { repo: "bartowski/Qwen2.5-0.5B-Instruct-GGUF", quant: "Q4_K_M" };
+  const WLLAMA_INDEX_URL = "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/index.js";
+  const WLLAMA_WASM_URL = "https://cdn.jsdelivr.net/npm/@wllama/wllama@3.8.1/esm/wasm/wllama.wasm";
+  const PROMPT_CHAR_BUDGET = 5000;      // ~1250 tokens of the 2048 ctx, leaves room for the reply
+  const SUMMARIZE_AFTER = 16;           // unsummarized messages before we roll the oldest ones up
+  const SUMMARIZE_CHUNK = 8;            // how many of the oldest messages get folded into the summary
+  const MEMORY_EVERY_N_USER_MSGS = 6;
 
-  const statusDot = document.getElementById("status-dot");
-  const statusText = document.getElementById("status-text");
-  const progressWrap = document.getElementById("progress-wrap");
-  const progressFill = document.getElementById("progress-bar-fill");
-  const progressDetail = document.getElementById("progress-detail");
-  const messagesEl = document.getElementById("messages");
-  const emptyState = document.getElementById("empty-state");
-  const inputEl = document.getElementById("input");
-  const sendBtn = document.getElementById("send-btn");
-  const resetBtn = document.getElementById("reset-btn");
+  function chatApp() {
+    return {
+      // --- state ---
+      db: null,
+      wllama: null,
+      conversations: [],
+      currentId: null,
+      messages: [],
+      memories: [],
+      customInstructions: { about: "", style: "" },
+      draftInstructions: { about: "", style: "" },
+      autoMemoryEnabled: true,
+      draftAutoMemory: true,
+      settingsModalOpen: false,
+      memoryModalOpen: false,
+      sidebarOpen: false,
+      newMemoryText: "",
+      input: "",
+      busy: false,
+      modelStatus: "loading", // loading | ready | error
+      statusText: "Preparing…",
+      progressPct: 0,
+      progressDetail: "",
 
-  let wllama = null;
-  let history = [];
-  let busy = false;
+      get currentConversation() {
+        return this.conversations.find(c => c.id === this.currentId) || null;
+      },
 
-  function setDot(state) { statusDot.className = "dot " + state; }
+      async init() {
+        this.db = new Dexie("QwenChatDB");
+        this.db.version(1).stores({
+          conversations: "++id, updatedAt",
+          messages: "++id, conversationId, createdAt",
+          memories: "++id, createdAt",
+          settings: "key",
+        });
 
-  function showFatalError(err) {
-    setDot("error");
-    statusText.textContent = "Failed to load model";
-    progressDetail.textContent = String(err && (err.message || err));
-  }
-  window.addEventListener("error", (e) => showFatalError(e.error || e.message));
-  window.addEventListener("unhandledrejection", (e) => showFatalError(e.reason));
-
-  function autoResize() {
-    inputEl.style.height = "auto";
-    inputEl.style.height = Math.min(140, inputEl.scrollHeight) + "px";
-  }
-  inputEl.addEventListener("input", autoResize);
-
-  function scrollToBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
-
-  function addMessage(role, text) {
-    if (emptyState && emptyState.parentNode) emptyState.remove();
-    const row = document.createElement("div");
-    row.className = "msg-row " + (role === "user" ? "user" : "bot");
-    const avatar = document.createElement("div");
-    avatar.className = "avatar " + (role === "user" ? "user" : "bot");
-    avatar.textContent = role === "user" ? "You" : "Qw";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble";
-    bubble.textContent = text;
-    row.appendChild(avatar);
-    row.appendChild(bubble);
-    messagesEl.appendChild(row);
-    scrollToBottom();
-    return bubble;
-  }
-
-  async function init() {
-    try {
-      setDot("loading");
-      statusText.textContent = "Downloading model (Q4_K_M, ~400 MB)…";
-
-      // Low-memory config: small context window keeps the KV cache tiny,
-      // and we cap threads rather than spinning up a large worker pool.
-      const threads = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
-
-      wllama = new Wllama(CONFIG_PATHS);
-      await wllama.loadModelFromHF(HF_MODEL, {
-        n_ctx: 4056,
-        n_threads: threads,
-        n_batch: 128,
-        jinja: true,
-        progressCallback: ({ loaded, total }) => {
-          const pct = total ? Math.min(100, (loaded / total) * 100) : 0;
-          progressFill.style.width = pct.toFixed(1) + "%";
-          progressDetail.textContent =
-            `${(loaded / 1e6).toFixed(1)} MB / ${(total / 1e6).toFixed(1)} MB`;
-        },
-      });
-
-      progressWrap.style.display = "none";
-      setDot("ready");
-      statusText.textContent = "Ready";
-      inputEl.disabled = false;
-      inputEl.placeholder = "Message Qwen2.5-0.5B…";
-      sendBtn.disabled = false;
-      inputEl.focus();
-    } catch (err) {
-      console.error(err);
-      setDot("error");
-      statusText.textContent = "Failed to load model";
-      progressDetail.textContent = String(err && err.message ? err.message : err);
-    }
-  }
-
-  async function send() {
-    const text = inputEl.value.trim();
-    if (!text || busy || !wllama) return;
-
-    busy = true;
-    sendBtn.disabled = true;
-    inputEl.value = "";
-    autoResize();
-
-    addMessage("user", text);
-    history.push({ role: "user", content: text });
-
-    const botBubble = addMessage("bot", "");
-    botBubble.classList.add("typing");
-
-    let full = "";
-    try {
-      const stream = await wllama.createChatCompletion({
-        messages: history,
-        stream: true,
-        max_tokens: 40000000,
-        temperature: 1,
-        top_k: 40000,
-        top_p: 1,
-      });
-
-      for await (const chunk of stream) {
-        const delta = chunk?.choices?.[0]?.delta?.content;
-        if (delta) {
-          full += delta;
-          botBubble.textContent = full;
-          scrollToBottom();
+        await this.loadSettings();
+        await this.loadMemories();
+        await this.loadConversations();
+        if (!this.currentId) {
+          await this.newConversation();
+        } else {
+          await this.openConversation(this.currentId);
         }
-      }
 
-      const reply = full.trim();
-      botBubble.textContent = reply;
-      history.push({ role: "assistant", content: reply });
-    } catch (err) {
-      console.error(err);
-      botBubble.textContent = "Something went wrong generating a reply: " + (err?.message || err);
-    } finally {
-      botBubble.classList.remove("typing");
-      busy = false;
-      sendBtn.disabled = false;
-      scrollToBottom();
-      inputEl.focus();
-    }
+        this.loadModel(); // don't block the UI on the download
+      },
+
+      // --- settings ---
+      async loadSettings() {
+        const ci = await this.db.settings.get("customInstructions");
+        if (ci) this.customInstructions = ci.value;
+        const am = await this.db.settings.get("autoMemoryEnabled");
+        if (am) this.autoMemoryEnabled = am.value;
+        this.draftInstructions = { ...this.customInstructions };
+        this.draftAutoMemory = this.autoMemoryEnabled;
+      },
+      async saveSettings() {
+        this.customInstructions = { ...this.draftInstructions };
+        this.autoMemoryEnabled = this.draftAutoMemory;
+        await this.db.settings.put({ key: "customInstructions", value: this.customInstructions });
+        await this.db.settings.put({ key: "autoMemoryEnabled", value: this.autoMemoryEnabled });
+        this.settingsModalOpen = false;
+      },
+
+      // --- memory ---
+      async loadMemories() {
+        this.memories = await this.db.memories.orderBy("createdAt").toArray();
+      },
+      async addMemory(text) {
+        const content = (typeof text === "string" ? text : this.newMemoryText).trim();
+        this.newMemoryText = "";
+        if (!content) return;
+        if (this.memories.some(m => m.content.toLowerCase() === content.toLowerCase())) return;
+        const createdAt = Date.now();
+        const id = await this.db.memories.add({ content, createdAt });
+        this.memories.push({ id, content, createdAt });
+      },
+      async deleteMemory(id) {
+        await this.db.memories.delete(id);
+        this.memories = this.memories.filter(m => m.id !== id);
+      },
+
+      // --- conversations ---
+      async loadConversations() {
+        this.conversations = await this.db.conversations.orderBy("updatedAt").reverse().toArray();
+        if (this.conversations.length) this.currentId = this.conversations[0].id;
+      },
+      sortConversations() {
+        this.conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+      },
+      async newConversation() {
+        const now = Date.now();
+        const row = { title: "New chat", summary: "", createdAt: now, updatedAt: now };
+        const id = await this.db.conversations.add(row);
+        this.conversations.unshift({ id, ...row });
+        this.currentId = id;
+        this.messages = [];
+        this.sidebarOpen = false;
+        this.$nextTick(() => this.$refs.inputEl && this.$refs.inputEl.focus());
+      },
+      async openConversation(id) {
+        this.currentId = id;
+        this.messages = await this.db.messages.where("conversationId").equals(id).sortBy("createdAt");
+        this.sidebarOpen = false;
+        this.$nextTick(() => this.scrollToBottom());
+      },
+      async deleteConversation(id) {
+        await this.db.messages.where("conversationId").equals(id).delete();
+        await this.db.conversations.delete(id);
+        this.conversations = this.conversations.filter(c => c.id !== id);
+        if (this.currentId === id) {
+          if (this.conversations.length) await this.openConversation(this.conversations[0].id);
+          else await this.newConversation();
+        }
+      },
+
+      // --- UI helpers ---
+      autoResize() {
+        const el = this.$refs.inputEl;
+        el.style.height = "auto";
+        el.style.height = Math.min(140, el.scrollHeight) + "px";
+      },
+      scrollToBottom() {
+        const el = this.$refs.messagesEl;
+        if (el) el.scrollTop = el.scrollHeight;
+      },
+
+      // --- model loading ---
+      async loadModel() {
+        try {
+          this.modelStatus = "loading";
+          this.statusText = "Downloading model (Q4_K_M, ~400 MB)…";
+          const { Wllama } = await import(WLLAMA_INDEX_URL);
+          const CONFIG_PATHS = { default: WLLAMA_WASM_URL };
+          const threads = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
+
+          this.wllama = new Wllama(CONFIG_PATHS);
+          await this.wllama.loadModelFromHF(HF_MODEL, {
+            n_ctx: 2048,
+            n_threads: threads,
+            n_batch: 128,
+            jinja: true,
+            progressCallback: ({ loaded, total }) => {
+              this.progressPct = total ? Math.min(100, (loaded / total) * 100) : 0;
+              this.progressDetail = `${(loaded / 1e6).toFixed(1)} MB / ${(total / 1e6).toFixed(1)} MB`;
+            },
+          });
+
+          this.modelStatus = "ready";
+          this.statusText = "Ready";
+        } catch (err) {
+          console.error(err);
+          this.modelStatus = "error";
+          this.statusText = "Failed to load model";
+          this.progressDetail = String(err && (err.message || err));
+        }
+      },
+
+      // --- prompt assembly ---
+      buildSystemPrompt(conv) {
+        const parts = ["You are a helpful, concise assistant running locally in the user's browser."];
+        if (this.customInstructions.about?.trim()) {
+          parts.push("About the user:\n" + this.customInstructions.about.trim());
+        }
+        if (this.customInstructions.style?.trim()) {
+          parts.push("How the user wants you to respond:\n" + this.customInstructions.style.trim());
+        }
+        if (this.memories.length) {
+          parts.push("Long-term memory about the user (use only what's relevant):\n" +
+            this.memories.map(m => "- " + m.content).join("\n"));
+        }
+        if (conv?.summary) {
+          parts.push("Summary of earlier parts of this conversation:\n" + conv.summary);
+        }
+        return parts.join("\n\n");
+      },
+      // No low-level tokenizer in this wllama build, so budget on characters (~4 chars/token).
+      buildPromptMessages() {
+        const conv = this.currentConversation;
+        const system = { role: "system", content: this.buildSystemPrompt(conv) };
+        let used = system.content.length;
+        const windowMsgs = [];
+        for (let i = this.messages.length - 1; i >= 0; i--) {
+          const m = this.messages[i];
+          if (m.summarized) continue;
+          if (used + m.content.length > PROMPT_CHAR_BUDGET && windowMsgs.length > 0) break;
+          windowMsgs.unshift({ role: m.role, content: m.content });
+          used += m.content.length;
+        }
+        return [system, ...windowMsgs];
+      },
+
+      // --- summarization: keeps long chats inside the 2048-token context ---
+      async maybeSummarize() {
+        const conv = this.currentConversation;
+        if (!conv) return;
+        const unsummarized = this.messages.filter(m => !m.summarized);
+        if (unsummarized.length <= SUMMARIZE_AFTER) return;
+
+        const chunk = unsummarized.slice(0, SUMMARIZE_CHUNK);
+        const transcript = chunk.map(m => `${m.role}: ${m.content}`).join("\n");
+        try {
+          const res = await this.wllama.createChatCompletion({
+            messages: [
+              { role: "system", content: "Summarize this conversation excerpt in 3-5 short bullet points. Keep concrete facts, names, numbers and decisions; drop small talk. Be terse." },
+              { role: "user", content: transcript },
+            ],
+            stream: false,
+            max_tokens: 180,
+            temperature: 0.3,
+          });
+          const newPart = res.choices?.[0]?.message?.content?.trim();
+          if (newPart) {
+            conv.summary = conv.summary ? conv.summary + "\n" + newPart : newPart;
+            await this.db.conversations.update(conv.id, { summary: conv.summary });
+            const ids = new Set(chunk.map(m => m.id));
+            for (const m of this.messages) if (ids.has(m.id)) m.summarized = true;
+            await this.db.messages.bulkPut(chunk.map(m => ({ ...m, summarized: true })));
+          }
+        } catch (err) {
+          console.error("summarization failed", err);
+        }
+      },
+
+      // --- lightweight auto-memory extraction ---
+      async maybeExtractMemory() {
+        if (!this.autoMemoryEnabled) return;
+        const userMsgCount = this.messages.filter(m => m.role === "user").length;
+        if (userMsgCount === 0 || userMsgCount % MEMORY_EVERY_N_USER_MSGS !== 0) return;
+
+        const recent = this.messages.slice(-8).map(m => `${m.role}: ${m.content}`).join("\n");
+        try {
+          const res = await this.wllama.createChatCompletion({
+            messages: [
+              { role: "system", content: "From this conversation excerpt, extract at most 2 durable facts worth remembering long-term about the user (preferences, identity, ongoing projects, constraints). One fact per line, no numbering or prefix. If nothing is worth remembering, reply with exactly: NONE" },
+              { role: "user", content: recent },
+            ],
+            stream: false,
+            max_tokens: 100,
+            temperature: 0.2,
+          });
+          const text = (res.choices?.[0]?.message?.content || "").trim();
+          if (text && text.toUpperCase() !== "NONE") {
+            for (const line of text.split("\n").map(l => l.replace(/^[-*\d.]+\s*/, "").trim()).filter(Boolean)) {
+              await this.addMemory(line);
+            }
+          }
+        } catch (err) {
+          console.error("memory extraction failed", err);
+        }
+      },
+
+      // --- sending a message ---
+      async send() {
+        const text = this.input.trim();
+        if (!text || this.busy || this.modelStatus !== "ready") return;
+
+        this.busy = true;
+        this.input = "";
+        this.$nextTick(() => this.autoResize());
+
+        const conv = this.currentConversation;
+        const now = Date.now();
+        const userRow = { conversationId: this.currentId, role: "user", content: text, createdAt: now };
+        const uid = await this.db.messages.add(userRow);
+        this.messages.push({ id: uid, ...userRow });
+
+        if (conv.title === "New chat") {
+          conv.title = text.length > 40 ? text.slice(0, 40) + "…" : text;
+          await this.db.conversations.update(conv.id, { title: conv.title });
+        }
+        conv.updatedAt = Date.now();
+        await this.db.conversations.update(conv.id, { updatedAt: conv.updatedAt });
+        this.sortConversations();
+        this.$nextTick(() => this.scrollToBottom());
+
+        this.messages.push({ conversationId: this.currentId, role: "assistant", content: "", createdAt: Date.now() });
+        const idx = this.messages.length - 1;
+
+        try {
+          const promptMessages = this.buildPromptMessages();
+          const stream = await this.wllama.createChatCompletion({
+            messages: promptMessages,
+            stream: true,
+            max_tokens: 400,
+            temperature: 0.7,
+            top_k: 40,
+            top_p: 0.9,
+          });
+
+          let full = "";
+          for await (const chunk of stream) {
+            const delta = chunk?.choices?.[0]?.delta?.content;
+            if (delta) {
+              full += delta;
+              this.messages[idx].content = full;
+              this.scrollToBottom();
+            }
+          }
+          const finalText = full.trim();
+          this.messages[idx].content = finalText;
+          const aid = await this.db.messages.add({
+            conversationId: this.currentId, role: "assistant", content: finalText, createdAt: Date.now(),
+          });
+          this.messages[idx].id = aid;
+        } catch (err) {
+          console.error(err);
+          this.messages[idx].content = "Something went wrong generating a reply: " + (err?.message || err);
+        } finally {
+          this.busy = false;
+          this.scrollToBottom();
+          this.maybeSummarize().then(() => this.maybeExtractMemory());
+        }
+      },
+    };
   }
-
-  sendBtn.addEventListener("click", send);
-  inputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send();
-    }
-  });
-
-  resetBtn.addEventListener("click", () => {
-    history = [];
-    messagesEl.innerHTML = "";
-    const es = document.createElement("div");
-    es.className = "empty-state";
-    es.innerHTML = "<h2>Conversation cleared</h2><p>Start a new conversation below.</p>";
-    messagesEl.appendChild(es);
-  });
-
-  init();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" defer></script>
 </body>
 </html>
