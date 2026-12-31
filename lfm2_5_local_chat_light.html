@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131b">
+<title>Local LFM Chat · Lightweight</title>
+<style>
+:root{color-scheme:dark;--bg:#10131b;--panel:#191e2a;--panel2:#222938;--line:#30394a;--text:#edf1f8;--muted:#9ba8bb;--accent:#8ca8ff;--user:#283653;--assistant:#1b2432}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100dvh;display:flex;flex-direction:column}
+header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;justify-content:space-between;background:#141925}
+h1{font-size:17px;margin:0;font-weight:650}.sub{font-size:12px;color:var(--muted)}
+main{width:min(900px,100%);margin:0 auto;flex:1;min-height:0;display:flex;flex-direction:column;padding:12px}
+#setup{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}button,select,input,textarea{font:inherit}
+button{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 13px;border-radius:10px;cursor:pointer}
+button.primary{background:#405baf;border-color:#5874ca}button:disabled{opacity:.45;cursor:not-allowed}
+input[type=number],select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+label{font-size:13px;color:var(--muted)}#progress{height:6px;background:#30394a;border-radius:8px;overflow:hidden;margin-top:10px;display:none}#bar{height:100%;width:0;background:var(--accent)}
+#status{font-size:12px;color:var(--muted);margin-top:7px;overflow-wrap:anywhere}
+#chat{flex:1;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:4px 2px 14px}
+.msg{max-width:92%;padding:11px 13px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--user);border:1px solid #3c5279}
+.msg.assistant{align-self:flex-start;background:var(--assistant);border:1px solid var(--line)}
+.msg .role{font-size:11px;color:var(--muted);margin-bottom:4px}
+#composer{border-top:1px solid var(--line);padding:12px 0 calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end}
+#prompt{flex:1;resize:none;min-height:48px;max-height:150px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:12px;outline:none}
+.small{font-size:12px;color:var(--muted)}.danger{color:#ffaaaa}.pill{border:1px solid var(--line);border-radius:99px;padding:3px 8px;font-size:11px;color:var(--muted)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:12px}
+@media(min-width:700px){main{padding:18px}#setup{padding:16px}}
+</style>
+</head>
+<body>
+<header>
+ <div><h1>Local LFM Chat</h1><div class="sub">Runs in this browser · model stays on your device after download</div></div>
+ <span class="pill" id="gpuBadge">Checking WebGPU…</span>
+</header>
+<main>
+ <section id="setup">
+  <div class="row">
+   <button class="primary" id="loadBtn">Download & load LFM2.5 350M</button>
+   <button id="unloadBtn" disabled>Unload</button>
+   <button id="clearBtn">Clear chat</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+   <label for="ctx">Context</label>
+   <select id="ctx"><option value="1024">1024 (lowest memory)</option><option value="2048" selected>2048 (recommended)</option><option value="4096">4096</option></select>
+   <label for="maxTokens">Max reply</label>
+   <select id="maxTokens"><option selected>256</option><option>384</option><option>512</option></select>
+   <label><input type="checkbox" id="toolsOn" checked> Enable demo tools</label>
+  </div>
+  <div id="progress"><div id="bar"></div></div>
+  <div id="status">Not loaded. First load downloads approximately 229 MB (Q4_K_M). Internet is required for the initial download and runtime files.</div>
+  <details><summary>Model & runtime details</summary>
+   <p class="small">LiquidAI/LFM2.5-350M-GGUF · Q4_K_M · approximately 229 MB. Runtime: @wllama/wllama from jsDelivr. GPU offload is requested when WebGPU is available; otherwise the runtime may use CPU WASM. LFM2.5-350M uses the LFM2 architecture, so loading depends on whether the bundled wllama/llama.cpp build supports it.</p>
+   <p class="small">Demo tools: current local time and basic arithmetic. Tool execution is performed by this page, not by the model. Never add arbitrary code execution or eval() for model-generated content.</p>
+  </details>
+ </section>
+ <section id="chat" aria-live="polite">
+  <div class="msg assistant"><div class="role">Assistant</div>Hi! Load the model above, then ask me something. This is a local-browser inference demo.</div>
+ </section>
+ <form id="composer">
+  <textarea id="prompt" placeholder="Message the model…" rows="1" disabled></textarea>
+  <button class="primary" id="sendBtn" type="submit" disabled>Send</button>
+ </form>
+ <div class="small">Tip: keep this tab open while the model is loading or generating. Lightweight setup: 350M model · 229 MB download · 2048-token context · 256-token replies. Close other heavy tabs for best performance.</div>
+</main>
+<script type="module">
+import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@latest/esm/index.js";
+import WasmFromCDN from "https://cdn.jsdelivr.net/npm/@wllama/wllama@latest/esm/wasm-from-cdn.js";
+
+const REPO = "LiquidAI/LFM2.5-350M-GGUF";
+const FILE = "LFM2.5-350M-Q4_K_M.gguf";
+const $ = id => document.getElementById(id);
+let engine = null, loaded = false, busy = false;
+let history = [];
+const SYSTEM = "You are a helpful, concise assistant. Reply in English only. Use clear Markdown when useful. Be honest about uncertainty. You may call available tools when they are useful. Never claim a tool ran unless its result is provided.";
+
+function setStatus(s){$("status").textContent=s}
+function addMessage(role,text){
+ const node=document.createElement("div"); node.className="msg "+role;
+ const label=document.createElement("div"); label.className="role"; label.textContent=role==="user"?"You":"Assistant";
+ const body=document.createElement("div"); body.textContent=text;
+ node.append(label,body); $("chat").append(node); $("chat").scrollTop=$("chat").scrollHeight; return body;
+}
+function setBusy(v){busy=v;$("sendBtn").disabled=v||!loaded;$("prompt").disabled=v||!loaded;$("loadBtn").disabled=v;$("unloadBtn").disabled=!loaded||v}
+function updateProgress({loaded=0,total=0}){
+ $("progress").style.display="block";
+ const pct=total?Math.min(100,Math.round(loaded/total*100)):0;
+ $("bar").style.width=pct+"%";setStatus(total?`Downloading model… ${pct}%`:"Downloading model…");
+}
+async function loadModel(){
+ if(loaded||busy)return;
+ setBusy(true);
+ try{
+  engine=new Wllama(WasmFromCDN);
+  const hasGPU=typeof navigator.gpu!=="undefined" && engine.isSupportWebGPU();
+  $("gpuBadge").textContent=hasGPU?"WebGPU available":"CPU WASM fallback";
+  setStatus("Preparing runtime…");
+  const ctx=Number($("ctx").value);
+  await engine.loadModelFromHF({repo:REPO,file:FILE},{
+   n_ctx:ctx,
+   n_gpu_layers:hasGPU?99:0,
+   progressCallback:updateProgress
+  });
+  loaded=true;
+  $("progress").style.display="none";
+  $("loadBtn").textContent="Model loaded";
+  $("unloadBtn").disabled=false;
+  $("prompt").disabled=false;$("sendBtn").disabled=false;
+  setStatus(`Loaded ${FILE}. ${hasGPU?"WebGPU detected; GPU offload requested.":"Using CPU WASM; expect slower generation."}`);
+  addMessage("assistant","Model loaded. What would you like to explore?");
+ }catch(err){
+  console.error(err);engine=null;loaded=false;
+  $("progress").style.display="none";
+  setStatus("Load failed: "+(err?.message||String(err))+". Check the browser console and try again.");
+  $("loadBtn").disabled=false;$("loadBtn").textContent="Retry model load";
+  $("gpuBadge").textContent="Runtime not ready";
+ }finally{setBusy(false)}
+}
+function safeCalculate(expression){
+ if(typeof expression!=="string"||expression.length>100)throw Error("Invalid expression");
+ // Small arithmetic parser: digits, decimal points, parentheses and + - * / % only.
+ const tokens=expression.match(/\d+(?:\.\d+)?|[()+\-*/%]/g);
+ if(!tokens||tokens.join("")!==expression.replace(/\s+/g,""))throw Error("Only basic arithmetic is allowed");
+ let i=0;
+ function atom(){const t=tokens[i++];if(t==="("){const v=add();if(tokens[i++]!==")")throw Error("Missing )");return v}
+  if(t==="+")return atom();if(t==="-")return -atom();
+  if(!t||!/^\d/.test(t))throw Error("Expected number");return Number(t)}
+ function mul(){let v=atom();while(["*","/","%"].includes(tokens[i])){const op=tokens[i++],r=atom();if((op==="/"||op==="%")&&r===0)throw Error("Division by zero");v=op==="*"?v*r:op==="/"?v/r:v%r}return v}
+ function add(){let v=mul();while(tokens[i]==="+"||tokens[i]==="-"){const op=tokens[i++],r=mul();v=op==="+"?v+r:v-r}return v}
+ const result=add();if(i!==tokens.length||!Number.isFinite(result))throw Error("Invalid arithmetic expression");return result;
+}
+const TOOL_DEFS=[
+ {type:"function",function:{name:"get_local_time",description:"Get the current date and time on this device.",parameters:{type:"object",properties:{},required:[]}}},
+ {type:"function",function:{name:"calculate",description:"Evaluate a basic arithmetic expression using numbers and + - * / % parentheses.",parameters:{type:"object",properties:{expression:{type:"string",description:"Arithmetic expression, for example (125*48)-20"}},required:["expression"]}}}
+];
+async function runTool(name,args){
+ if(name==="get_local_time")return {local_time:new Date().toString(),iso:new Date().toISOString()};
+ if(name==="calculate")return {expression:args.expression,result:safeCalculate(args.expression)};
+ throw Error("Tool not allowed: "+name);
+}
+async function generateTurn(){
+ let rounds=0;
+ while(rounds++<4){
+  const options={messages:[{role:"system",content:SYSTEM},...history],
+   max_tokens:Number($("maxTokens").value),temperature:0.1,top_k:50,top_p:0.9,repeat_penalty:1.05,stream:true};
+  if($("toolsOn").checked) {options.tools=TOOL_DEFS;options.tool_choice="auto";}
+  const stream=await engine.createChatCompletion(options);
+  let textOut="",finishReason=null;const toolCalls={};let body=null;
+  for await(const chunk of stream){
+   const choice=chunk.choices?.[0];if(!choice)continue;
+   if(choice.finish_reason)finishReason=choice.finish_reason;
+   const delta=choice.delta||{};
+   if(delta.content){textOut+=delta.content;if(!body)body=addMessage("assistant","");body.textContent=textOut;$("chat").scrollTop=$("chat").scrollHeight}
+   if(delta.tool_calls){
+    for(const tc of delta.tool_calls){
+     const idx=tc.index??0;
+     if(!toolCalls[idx])toolCalls[idx]={id:tc.id||("call_"+idx),type:"function",function:{name:"",arguments:""}};
+     if(tc.id)toolCalls[idx].id=tc.id;
+     if(tc.function?.name)toolCalls[idx].function.name+=tc.function.name;
+     if(tc.function?.arguments)toolCalls[idx].function.arguments+=tc.function.arguments;
+    }
+   }
+  }
+  const calls=Object.keys(toolCalls).sort((a,b)=>Number(a)-Number(b)).map(k=>toolCalls[k]);
+  if(!calls.length){history.push({role:"assistant",content:textOut});return}
+  history.push({role:"assistant",content:textOut||null,tool_calls:calls});
+  for(const call of calls){
+   let result;
+   try{
+    const args=JSON.parse(call.function.arguments||"{}");
+    result=await runTool(call.function.name,args);
+    addMessage("assistant",`Used tool: ${call.function.name}`);
+   }catch(e){result={error:e.message};addMessage("assistant",`Tool error: ${e.message}`)}
+   history.push({role:"tool",tool_call_id:call.id,name:call.function.name,content:JSON.stringify(result)});
+  }
+ }
+ addMessage("assistant","I reached the tool-call limit for this turn. Please ask me to continue.");
+}
+async function sendMessage(text){
+ if(!loaded||busy||!text.trim())return;
+ history.push({role:"user",content:text.trim()});addMessage("user",text.trim());$("prompt").value="";
+ setBusy(true);setStatus("Generating…");
+ try{await generateTurn();setStatus("Ready.");}
+ catch(e){console.error(e);addMessage("assistant","Generation error: "+(e?.message||String(e)));setStatus("Generation failed. See console for details.");}
+ finally{setBusy(false);$("prompt").focus()}
+}
+$("loadBtn").addEventListener("click",loadModel);
+$("unloadBtn").addEventListener("click",async()=>{
+ if(!engine||busy)return;
+ try{await engine.exit()}catch(e){console.warn(e)}
+ engine=null;loaded=false;history=[];$("loadBtn").disabled=false;$("loadBtn").textContent="Download & load LFM2.5 350M";
+ $("unloadBtn").disabled=true;$("prompt").disabled=true;$("sendBtn").disabled=true;
+ $("gpuBadge").textContent="Not loaded";setStatus("Model unloaded. Downloaded model may remain in browser cache.");
+});
+$("clearBtn").addEventListener("click",()=>{$("chat").replaceChildren();history=[];addMessage("assistant","Chat cleared. The model is still loaded.")});
+$("composer").addEventListener("submit",e=>{e.preventDefault();sendMessage($("prompt").value)});
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit()}});
+$("gpuBadge").textContent=("gpu" in navigator)?"WebGPU API present":"WebGPU API not detected";
+</script>
+</body>
+</html>
