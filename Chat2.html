@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10131b">
-<title>Local LFM Chat</title>
+<title>Local LFM Chat · Lightweight</title>
 <style>
 :root{color-scheme:dark;--bg:#10131b;--panel:#191e2a;--panel2:#222938;--line:#30394a;--text:#edf1f8;--muted:#9ba8bb;--accent:#8ca8ff;--user:#283653;--assistant:#1b2432}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100dvh;display:flex;flex-direction:column}
@@ -38,21 +38,21 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:12px}
 <main>
  <section id="setup">
   <div class="row">
-   <button class="primary" id="loadBtn">Download & load LFM2.5 1.2B</button>
+   <button class="primary" id="loadBtn">Download & load LFM2.5 350M</button>
    <button id="unloadBtn" disabled>Unload</button>
    <button id="clearBtn">Clear chat</button>
   </div>
   <div class="row" style="margin-top:10px">
    <label for="ctx">Context</label>
-   <select id="ctx"><option value="2048" selected>2048 (recommended start)</option><option value="4096">4096</option><option value="8192">8192</option></select>
+   <select id="ctx"><option value="1024">1024 (lowest memory)</option><option value="2048" selected>2048 (recommended)</option><option value="4096">4096</option></select>
    <label for="maxTokens">Max reply</label>
-   <select id="maxTokens"><option>256</option><option selected>512</option><option>768</option></select>
+   <select id="maxTokens"><option selected>256</option><option>384</option><option>512</option></select>
    <label><input type="checkbox" id="toolsOn" checked> Enable demo tools</label>
   </div>
   <div id="progress"><div id="bar"></div></div>
-  <div id="status">Not loaded. First load downloads approximately 731 MB (Q4_K_M). Internet is required for the initial download and library/WASM files.</div>
+  <div id="status">Not loaded. First load downloads approximately 229 MB (Q4_K_M). Internet is required for the initial download and runtime files.</div>
   <details><summary>Model & runtime details</summary>
-   <p class="small">LiquidAI/LFM2.5-1.2B-Instruct-GGUF · Q4_K_M · 731 MB. Runtime: @wllama/wllama from jsDelivr. GPU offload is requested when WebGPU is available; otherwise the runtime may use CPU WASM. Actual model/backend compatibility depends on the wllama build and browser.</p>
+   <p class="small">LiquidAI/LFM2.5-350M-GGUF · Q4_K_M · approximately 229 MB. Runtime: @wllama/wllama from jsDelivr. GPU offload is requested when WebGPU is available; otherwise the runtime may use CPU WASM. LFM2.5-350M uses the LFM2 architecture, so loading depends on whether the bundled wllama/llama.cpp build supports it.</p>
    <p class="small">Demo tools: current local time and basic arithmetic. Tool execution is performed by this page, not by the model. Never add arbitrary code execution or eval() for model-generated content.</p>
   </details>
  </section>
@@ -63,14 +63,14 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:12px}
   <textarea id="prompt" placeholder="Message the model…" rows="1" disabled></textarea>
   <button class="primary" id="sendBtn" type="submit" disabled>Send</button>
  </form>
- <div class="small">Tip: keep this tab open while the model is loading or generating. On a 6 GB tablet, close other heavy tabs first.</div>
+ <div class="small">Tip: keep this tab open while the model is loading or generating. Lightweight setup: 350M model · 229 MB download · 2048-token context · 256-token replies. Close other heavy tabs for best performance.</div>
 </main>
 <script type="module">
 import { Wllama } from "https://cdn.jsdelivr.net/npm/@wllama/wllama@latest/esm/index.js";
 import WasmFromCDN from "https://cdn.jsdelivr.net/npm/@wllama/wllama@latest/esm/wasm-from-cdn.js";
 
-const REPO = "LiquidAI/LFM2.5-1.2B-Instruct-GGUF";
-const FILE = "LFM2.5-1.2B-Instruct-Q4_K_M.gguf";
+const REPO = "LiquidAI/LFM2.5-350M-GGUF";
+const FILE = "LFM2.5-350M-Q4_K_M.gguf";
 const $ = id => document.getElementById(id);
 let engine = null, loaded = false, busy = false;
 let history = [];
@@ -94,13 +94,18 @@ async function loadModel(){
  setBusy(true);
  try{
   engine=new Wllama(WasmFromCDN);
-  const hasGPU=typeof navigator.gpu!=="undefined" && engine.isSupportWebGPU();
-  $("gpuBadge").textContent=hasGPU?"WebGPU available":"CPU WASM fallback";
+  // NOTE: wllama's WebGPU backend is still new and can hit GGML_ABORT() on
+  // unsupported ops, which kills the wasm instance outright and makes every
+  // later generation fail too ("aborted each time"). LFM2's hybrid
+  // conv+attention layers are exactly the kind of unusual op shape that
+  // trips this. For a 350M model, CPU WASM is plenty fast, so we pin to CPU
+  // and stop auto-requesting full GPU offload.
+  $("gpuBadge").textContent="CPU WASM (GPU offload disabled for stability)";
   setStatus("Preparing runtime…");
   const ctx=Number($("ctx").value);
   await engine.loadModelFromHF({repo:REPO,file:FILE},{
    n_ctx:ctx,
-   n_gpu_layers:hasGPU?99:0,
+   n_gpu_layers:0,
    progressCallback:updateProgress
   });
   loaded=true;
@@ -108,7 +113,7 @@ async function loadModel(){
   $("loadBtn").textContent="Model loaded";
   $("unloadBtn").disabled=false;
   $("prompt").disabled=false;$("sendBtn").disabled=false;
-  setStatus(`Loaded ${FILE}. ${hasGPU?"WebGPU detected; GPU offload requested.":"Using CPU WASM; expect slower generation."}`);
+  setStatus(`Loaded ${FILE}. Using CPU WASM.`);
   addMessage("assistant","Model loaded. What would you like to explore?");
  }catch(err){
   console.error(err);engine=null;loaded=false;
@@ -190,7 +195,7 @@ $("loadBtn").addEventListener("click",loadModel);
 $("unloadBtn").addEventListener("click",async()=>{
  if(!engine||busy)return;
  try{await engine.exit()}catch(e){console.warn(e)}
- engine=null;loaded=false;history=[];$("loadBtn").disabled=false;$("loadBtn").textContent="Download & load LFM2.5 1.2B";
+ engine=null;loaded=false;history=[];$("loadBtn").disabled=false;$("loadBtn").textContent="Download & load LFM2.5 350M";
  $("unloadBtn").disabled=true;$("prompt").disabled=true;$("sendBtn").disabled=true;
  $("gpuBadge").textContent="Not loaded";setStatus("Model unloaded. Downloaded model may remain in browser cache.");
 });
